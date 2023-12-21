@@ -55,3 +55,6 @@ dkms.conf
 build/
 debug/
 relwithdebinfo/
+
+# vscode
+.vscode/

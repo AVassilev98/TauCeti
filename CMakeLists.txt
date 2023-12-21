@@ -54,18 +54,25 @@ set(CMAKE_CXX_COMPILER  ${CMAKE_CURRENT_BINARY_DIR}/riscv-gnu-toolchain-build/bi
 set(CMAKE_ASM_COMPILER  ${CMAKE_CURRENT_BINARY_DIR}/riscv-gnu-toolchain-build/bin/riscv64-unknown-elf-as CACHE FILEPATH "RISC-V Assembler")
 set(CMAKE_LINKER        ${CMAKE_CURRENT_BINARY_DIR}/riscv-gnu-toolchain-build/bin/riscv64-unknown-elf-ld CACHE FILEPATH "RISC-V Linker")
 
-SET(CMAKE_C_COMPILER_WORKS 1 CACHE INTERNAL "")
-SET(CMAKE_CXX_COMPILER_WORKS 1 CACHE INTERNAL "")
+set(CMAKE_C_COMPILER_WORKS 1 CACHE INTERNAL "")
+set(CMAKE_CXX_COMPILER_WORKS 1 CACHE INTERNAL "")
 
 project(TauCeti
     LANGUAGES C ASM)
 set(QEMU_BINARY ${CMAKE_CURRENT_BINARY_DIR}/qemu-build/qemu-system-riscv64)
 
+include_directories(include/)
 add_executable(TauCeti
     src/entry.s
+    src/entry.c
+    src/utils.c
+)
+SET(CMAKE_SHARED_LIBRARY_LINK_C_FLAGS "" CACHE INTERNAL "")
+target_compile_options(TauCeti
+    PRIVATE -Wall -Werror -O -fno-omit-frame-pointer -ggdb -gdwarf-2 -MD -mcmodel=medany -ffreestanding -fno-common -nostdlib -mno-relax
 )
 target_link_options(TauCeti
-    PRIVATE -ffreestanding -nostdlib -T ${CMAKE_SOURCE_DIR}/src/kernel.lds
+    PRIVATE -O0 -z max-page-size=4096 -ffreestanding -nostdlib -T ${CMAKE_SOURCE_DIR}/src/kernel.lds
 )
 
 add_custom_target(Boot
