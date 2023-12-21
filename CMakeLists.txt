@@ -66,6 +66,7 @@ add_executable(TauCeti
     src/entry.s
     src/entry.c
     src/utils.c
+    src/kalloc.c
 )
 SET(CMAKE_SHARED_LIBRARY_LINK_C_FLAGS "" CACHE INTERNAL "")
 target_compile_options(TauCeti

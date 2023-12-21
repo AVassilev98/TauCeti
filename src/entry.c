@@ -14,6 +14,23 @@ void main()
     {
         printf("Hello from Hart %u\n", hartId);
         printMemLayout();
+        initializePma();
+        PAGE *pageList[0x60] = {};
+        for (int i = 0x0; i < 0x60; i++)
+        {
+            pageList[i] = kalloc_physical_frame();
+            printf("Allocated page at %p\n", pageList[i]);
+        }
+        for (int i = 0x10; i < 0x30; i++)
+        {
+            kfree_physical_frame(pageList[i]);
+            printf("Freed page at %p\n", pageList[i]);   
+        }
+        for (int i = 0x10; i < 0x30; i++)
+        {
+            pageList[i] = kalloc_physical_frame();
+            printf("Allocated page at %p\n", pageList[i]);   
+        }
     }
     while (1) {}
 } 

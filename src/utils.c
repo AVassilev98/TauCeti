@@ -150,6 +150,14 @@ void printf(char *line, ...)
     va_end(args);
 }
 
+void memset(void *src, uint64_t numBytes, uint8_t val)
+{
+    for (int i = 0; i < numBytes; i++)
+    {
+        ((uint8_t *)src)[i] = val;
+    }
+}
+
 void printMemLayout()
 {
     printf("========== MEMORY LAYOUT ==========\n");
