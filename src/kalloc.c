@@ -38,9 +38,9 @@ static void setBits(uint8_t *bits, uint32_t startBit, uint32_t numBits, bool val
     }
 }
 
-void initializePma()
+void setup_pma()
 {
-    uint32_t numPages = ((uint64_t)&_memory_end - (uint64_t)&_memory_start) / PAGE_SZ;
+    uint32_t numPages = ((uint64_t)&_memory_size) / PAGE_SZ;
     uint32_t bytesAllocated = (numPages + 7) / 8;
     uint32_t pagesAllocated = (bytesAllocated + PAGE_SZ - 1) / PAGE_SZ;
     uint8_t *kernelEndPage = (uint8_t *)PAGE_RND_UP(&_kernel_image_end);
@@ -51,7 +51,7 @@ void initializePma()
     printf("Kernel End Page: %p\n", kernelEndPage);
     s_physMemAllocator.numPages = numPages;
     // Clear the memory
-    memset(s_physMemAllocator.pageAllocations, bytesAllocated, 0);
+    memset(s_physMemAllocator.pageAllocations, 0, bytesAllocated);
     // Set the initial N bits in allocator (kernel image pages + allocator pages) to 
     // indicate that these pages are allocated
     setBits(s_physMemAllocator.pageAllocations, 0, numKernelPages + pagesAllocated, true);

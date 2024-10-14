@@ -1,6 +1,17 @@
 #pragma once
 #include "stdint.h"
 
+
+#define KERNEL_VIRT_BASE_OFFSET 0x10000000
+
+#ifdef __ASSEMBLER__
+#define V2P(a) ((a) - KERNEL_VIRT_BASE_OFFSET)
+#define P2V(a) ((a) + KERNEL_VIRT_BASE_OFFSET)
+#else
+#include <stdint.h>
+#define V2P(a) ((uintptr_t)(a) & ~KERNEL_VIRT_BASE_OFFSET)
+#define P2V(a) ((uintptr_t)(a) | KERNEL_VIRT_BASE_OFFSET)
+
 #define KB 1024
 #define MB (1024 * 1024)
 #define GB (1024 * 1024 * 1024)
@@ -16,16 +27,16 @@ typedef struct PAGE
 } PAGE;
 
 // Locations of various sections provided by linker script
-extern char _text_start;
-extern char _text_end;
-extern char _global_ptr;
-extern char _rodata_start;
-extern char _rodata_end;
-extern char _data_start;
-extern char _data_end;
-extern char _bss_start;
-extern char _bss_end;
-extern char _kernel_image_end;
-
-extern char _memory_start;
-extern char _memory_end;
+extern uint64_t _text_start;
+extern uint64_t _text_end;
+extern uint64_t _global_ptr;
+extern uint64_t _rodata_start;
+extern uint64_t _rodata_end;
+extern uint64_t _data_start;
+extern uint64_t _data_end;
+extern uint64_t _bss_start;
+extern uint64_t _bss_end;
+extern uint64_t _kernel_image_end;
+extern uint64_t _memory_start;
+extern uint64_t _memory_size;
+#endif

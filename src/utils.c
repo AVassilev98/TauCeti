@@ -7,6 +7,7 @@
 #include "regutils.h"
 #include "riscv.h"
 
+bool is_supervisor = false;
 uint8_t getHartID()
 {
     uint8_t hartId = UINT8_MAX;
@@ -16,7 +17,7 @@ uint8_t getHartID()
 
 void uartPutChar(char c)
 {
-    volatile char *uart_ptr = (char *)UART_ADDRESS;
+    volatile char *uart_ptr = (char *)(UART_ADDRESS);
     *uart_ptr = c;
 }
 
@@ -113,9 +114,15 @@ void print(char *line)
 void printf(char *line, ...)
 {
     va_list args;
+    va_start(args, line);
+    vprintf(line, args);
+    va_end(args);
+}
+
+void vprintf(char *line, va_list args)
+{
     char c = '\0';
 
-    va_start(args, line);
     for (int i = 0; (c = line[i]) != '\0'; i++)
     {
         if (c != '%')
@@ -138,6 +145,16 @@ void printf(char *line, ...)
             case 'p':
                 uartPutUint64(va_arg(args, uint64_t), 16);
                 break;
+            case 's':
+                {
+                    const char *str_it = va_arg(args, const char*);
+                    while (*str_it)
+                    {
+                        uartPutChar(*str_it);
+                        str_it++;
+                    }
+                    break;
+                }
             case '%':
                 uartPutChar('%');
                 break;
@@ -147,7 +164,6 @@ void printf(char *line, ...)
                 break;
         }
     }
-    va_end(args);
 }
 
 void memset(void *src, uint64_t numBytes, uint8_t val)
@@ -155,6 +171,63 @@ void memset(void *src, uint64_t numBytes, uint8_t val)
     for (int i = 0; i < numBytes; i++)
     {
         ((uint8_t *)src)[i] = val;
+    }
+}
+
+int strcmp(const char* s1, const char* s2)
+{
+    while(*s1 && (*s1 == *s2))
+    {
+        s1++;
+        s2++;
+    }
+    return *(const unsigned char*)s1 - *(const unsigned char*)s2;
+}
+
+void endianB2L_64(uint64_t *out, uint64_t *in, size_t count)
+{
+    uint64_t tmp = 0;
+    uint8_t *bytePtr = NULL;
+    for (size_t i = 0; i < count; i++)
+    {
+        bytePtr = (uint8_t *)&in[i];
+        tmp = (uint64_t)bytePtr[0] << 56
+            | (uint64_t)bytePtr[1] << 48
+            | (uint64_t)bytePtr[2] << 40
+            | (uint64_t)bytePtr[3] << 32
+            | (uint64_t)bytePtr[4] << 24
+            | (uint64_t)bytePtr[5] << 16
+            | (uint64_t)bytePtr[6] << 8
+            | (uint64_t)bytePtr[7] << 0;
+        out[i] = tmp;
+    }
+}
+
+void endianB2L_32(uint32_t *out, uint32_t *in, size_t count)
+{
+    uint32_t tmp = 0;
+    uint8_t *bytePtr = NULL;
+    for (size_t i = 0; i < count; i++)
+    {
+        bytePtr = (uint8_t *)&in[i];
+        tmp = (uint32_t)bytePtr[0] << 24
+            | (uint32_t)bytePtr[1] << 16
+            | (uint32_t)bytePtr[2] << 8
+            | (uint32_t)bytePtr[3] << 0;
+        out[i] = tmp;
+    }
+}
+
+void endianB2L_16(uint16_t *out, uint16_t *in, size_t count)
+{
+    uint16_t tmp = 0;
+    uint8_t *bytePtr = NULL;
+    for (size_t i = 0; i < count; i++)
+    {
+        bytePtr = (uint8_t *)&in[i];
+        tmp = (uint16_t)bytePtr[0] << 8
+            | (uint16_t)bytePtr[1] << 0;
+        out[i] = tmp;
     }
 }
 
@@ -166,6 +239,6 @@ void printMemLayout()
     printf(".data:  \t%p - %p\n", &_data_start,     &_data_end);
     printf(".bss:   \t%p - %p\n", &_bss_start,      &_bss_end);
     printf("k img:  \t%p - %p\n", &_memory_start,   &_kernel_image_end);
-    printf("memory: \t%p - %p\n", &_memory_start,   &_memory_end);
+    printf("memory: \t%p - %p\n", &_memory_start,   (uint64_t)&_memory_start + (uint64_t)&_memory_size);
     printf("========== MEMORY LAYOUT ==========\n");
 }

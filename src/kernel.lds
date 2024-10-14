@@ -2,49 +2,72 @@ OUTPUT_ARCH( "riscv" )
 
 ENTRY( _start )
 
+phys_mem_start = 0x80000000;
+
 MEMORY
 {
-  ram  (wxa) : ORIGIN = 0x80000000, LENGTH = 128M
+  boot_ram  (wxa) : ORIGIN = phys_mem_start, LENGTH = 128M
+  ram  (wxa) : ORIGIN = phys_mem_start, LENGTH = 128M
 }
 
 PHDRS
 {
+  boot PT_LOAD;
+  bootdata PT_LOAD;
+  bootbss PT_LOAD;
   text PT_LOAD;
   data PT_LOAD;
   bss PT_LOAD;
+  rodata PT_LOAD;
 }
-
 
 SECTIONS
 {
+  . = phys_mem_start;
+  value_of_dot_0 = .;
 
-  .text : {
+  .boot : {
+    *(boot .boot.*) *(.boot .boot.*)
+  } > boot_ram : boot
+  value_of_dot_1 = .;
+
+  .bootdata : {
+    *(bootdata .bootdata.*) *(.bootdata .bootdata.*)
+  } > boot_ram : bootdata 
+  value_of_dot_2 = .;
+
+  .bootbss : {
+    *(bootbss .bootbss.*) *(.bootbss .bootbss.*)
+  } > boot_ram : bootbss 
+
+  . = .;
+  value_of_dot = .;
+
+  .text ALIGN(4K) : AT(ADDR(.text)) {
     PROVIDE(_text_start = .);
-    *(.text.init) *(.text .text.*)
+    *(stext .stext.*) *(.text .text.*)
     PROVIDE(_text_end = .);
-  } >ram AT>ram :text
+  } : text
 
-  .rodata : {
-    . = ALIGN(4096);
+  .rodata ALIGN(4K) : AT(ADDR(.rodata)) {
     PROVIDE(_rodata_start = .);
-    *(.rodata .rodata.*)
+    *(.srodata .srodata.*) *(.rodata .rodata.*)
     PROVIDE(_rodata_end = .);
-  } >ram AT>ram :text
+  } : rodata
 
-  .data : {
-    . = ALIGN(4096);
+  .data ALIGN(4K) : AT(ADDR(.data)) {
     PROVIDE(_data_start = .);
     *(.sdata .sdata.*) *(.data .data.*)
     PROVIDE(_data_end = .);
-  } >ram AT>ram :data
+  } : data
 
-  .bss : {
+  .bss ALIGN(4K) : AT(ADDR(.bss)) {
     PROVIDE(_bss_start = .);
     *(.sbss .sbss.*) *(.bss .bss.*)
     PROVIDE(_bss_end = .);
-  } >ram AT>ram :bss
+  } : bss
 
   PROVIDE(_kernel_image_end = .);
   PROVIDE(_memory_start = ORIGIN(ram));
-  PROVIDE(_memory_end = ORIGIN(ram) + LENGTH(ram));
+  PROVIDE(_memory_size = LENGTH(ram));
 }

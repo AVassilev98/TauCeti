@@ -1,11 +1,29 @@
 #pragma once
 #include "stdint.h"
 #include "kerneldef.h"
+#include "stddef.h"
+#include "stdarg.h"
+#include "stdbool.h"
 
 #define PAGE_RND_UP(addr) ((((uint64_t)addr + PAGE_SZ - 1) / PAGE_SZ) * PAGE_SZ) 
 #define PAGE_RND_DWN(addr) ((((uint64_t)addr) / PAGE_SZ) * PAGE_SZ)
+#define NUM_ELEMS(arr) (sizeof(arr) / sizeof(arr[0]))
 
 uint8_t getHartID();
 void print(char *line);
 void printf(char *line, ...);
+void vprintf(char *line, va_list args);
 void printMemLayout();
+
+void endianB2L_64(uint64_t *out, uint64_t *in, size_t count);
+void endianB2L_32(uint32_t *out, uint32_t *in, size_t count);
+void endianB2L_16(uint16_t *out, uint16_t *in, size_t count);
+
+int strcmp(const char *, const char *);
+
+typedef enum TCStatus
+{
+    STATUS_OK,
+    STATUS_INVALID_ARG,
+    STATUS_NO_MAPPING,
+} TCStatus;
