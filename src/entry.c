@@ -10,6 +10,7 @@
 #include "mmu.h"
 #include "devicetree.h"
 #include "pci.h"
+#include "printf.h"
 
 const volatile uint64_t smth = 3;
 uint8_t kernelStacks[NUM_CORES][KERN_STACK_SZ];
@@ -101,7 +102,7 @@ __attribute__((__aligned__(4))) void m_main()
         PCIController controller;
         pciControllerConfigure(&controller, &deviceTree);
         bochsDisplayTryCreate(&bochs, &controller);
-        bochsDisplayConfigure(&bochs, 0x400, 0x300, 0x20);
+        bochsDisplayConfigure(&bochs, 1920, 1080, 0x20);
 
         volatile uint32_t *framebuffer = bochsDisplayGetFramebuffer(&bochs);
 

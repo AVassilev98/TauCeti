@@ -4,6 +4,7 @@
 #include "stddef.h"
 #include "string.h"
 #include "stdbool.h"
+#include "printf.h"
 
 #define USED_BLOCK_MAGIC_VAL 0xfedcba91
 

@@ -3,6 +3,7 @@
 #include "pci.h"
 #include "utils.h"
 #include <stdint.h>
+#include "printf.h"
 
 #define BOCHS_DISPLAY_VENDOR_ID 0x1234
 #define BOCHS_DISPLAY_DEVICE_ID 0x1111

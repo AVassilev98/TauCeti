@@ -2,6 +2,7 @@
 #include "devicetree.h"
 #include "utils.h"
 #include "regutils.h"
+#include "printf.h"
 
 static void _decodePCIRange(PCIRegionConfig *config, uint32_t addressCellCount, uint32_t sizeCellCount, uint32_t *data)
 {

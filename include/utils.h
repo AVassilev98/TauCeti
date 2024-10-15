@@ -27,9 +27,6 @@
 #define ROUND_UP(num, alignment) (((num + alignment - 1) / alignment) * alignment)
 
 uint8_t getHartID();
-void print(char *line);
-void printf(char *line, ...);
-void vprintf(char *line, va_list args);
 void printMemLayout();
 
 void endianB2L_64(uint64_t *out, uint64_t *in, size_t count);

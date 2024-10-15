@@ -3,7 +3,8 @@
 #include "riscv.h"
 #include "regutils.h"
 #include "stdbool.h"
-#include"utils.h"
+#include "utils.h"
+#include "printf.h"
 
 static const char *interrupt_translation_table[] = 
 {

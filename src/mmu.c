@@ -6,6 +6,7 @@
 #include "kalloc.h"
 #include "string.h"
 #include "stdbool.h"
+#include "printf.h"
 
 __attribute__((__aligned__(PAGE_SZ))) PageTable kernel_page_map;
 

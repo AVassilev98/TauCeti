@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "stdarg.h"
-
+#include "printf.h"
 
 #define WORD_COUNT(struct) (sizeof(struct) / 4)
 
@@ -342,7 +342,7 @@ static void _dumpDeviceNodeTreeRecurse(DeviceNode *rootDevice, uint32_t depth)
         DeviceNodeProperty *prop = &rootDevice->properties[i];
         _printWithDepth(depth + 1, "Property: %s: ", prop->propertyName);
         _printPropertyValue(prop);
-        print("\n");
+        printf("\n");
     }
     _printWithDepth(depth, "Device End: %s\n", rootDevice->name);
     for (uint32_t i = 0; i < rootDevice->subNodeCount; i++)

@@ -18,6 +18,7 @@ add_executable(TauCeti
     src/devicetree.c
     src/pci.c
     src/bochs-display.c
+    src/printf.c
 )
 SET(CMAKE_EXPORT_COMPILE_COMMANDS TRUE CACHE INTERNAL "")
 SET(CMAKE_SHARED_LIBRARY_LINK_C_FLAGS "" CACHE INTERNAL "")
