@@ -231,6 +231,38 @@ void endianB2L_16(uint16_t *out, uint16_t *in, size_t count)
     }
 }
 
+uint64_t hexStrToUint(char *str)
+{
+    uint64_t value = 0;
+    while (*str == '0' || *str == 'X' || *str == 'x')
+    {
+        str++;
+    }
+
+    while (*str)
+    {
+        value *= 16;
+        if (*str >= 'a' && *str <= 'f')
+        {
+            value += *str - 'a' + 10;
+        }
+        else if (*str >= 'A' && *str <= 'F')
+        {
+            value += *str - 'A' + 10;
+        }
+        else if (*str >= '0' && *str <= '9')
+        {
+            value += *str - '0';
+        }
+        else {
+            return UINT64_MAX;
+        }
+        str++;
+    }
+
+    return value;
+}
+
 void printMemLayout()
 {
     printf("========== MEMORY LAYOUT ==========\n");
