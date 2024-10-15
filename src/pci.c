@@ -3,14 +3,6 @@
 #include "utils.h"
 #include "regutils.h"
 
-#define CHECK_OR_RETURN(cond, ...) {        \
-    if (!(cond))                            \
-    {                                       \
-        printf(__VA_ARGS__);                \
-        return;                             \
-    }                                       \
-}
-
 static void _decodePCIRange(PCIRegionConfig *config, uint32_t addressCellCount, uint32_t sizeCellCount, uint32_t *data)
 {
     uint32_t pciAddrConfig = 0;
@@ -56,6 +48,68 @@ static void _decodePCIRange(PCIRegionConfig *config, uint32_t addressCellCount, 
     printf("======== REGION INFO ======== \n");
 }
 
+static PCIRegionConfig *pciControllerGetRegionByType(PCIController *pciController, PCIRegionSpace type)
+{
+    PCIRegionConfig *region = NULL;
+    for (uint32_t i = 0; i < pciController->regionCount; i++)
+    {
+        if (pciController->pciRegions[i].spaceCode == type)
+        {
+            region = &pciController->pciRegions[i];
+            break;
+        }
+    }
+    return region;
+}
+
+void pciControllerDiscoverBarInfo(BarInfo *barInfo, volatile PCIConfig *header, uint32_t barIdx)
+{
+    volatile uint32_t *barAddr = &header->bar0 + barIdx;
+    volatile uint32_t originalValue = *barAddr;
+    *barAddr = 0xFFFFFFFF;
+    volatile uint32_t newValue = *barAddr;
+    uint32_t decodedValue = 1 + ~(newValue ^ originalValue);
+    *barAddr = originalValue;
+    
+
+    barInfo->memtype = originalValue & 0x7 ? BAR_MEM_TYPE_64 : BAR_MEM_TYPE_32;
+    barInfo->address = originalValue & 0xFFFFFFF0;
+    barInfo->size = decodedValue;
+}
+
+static void pciControllerDiscoverDevices(PCIController *pciController)
+{
+    volatile PCIConfig *header = NULL;
+    for (uint32_t bus = 0; bus < FIELD_SIZE(PCI_REGION_ADDR_CONFIG_BUS_NUMBER); bus++)
+    {
+        for (uint32_t device = 0; device < FIELD_SIZE(PCI_REGION_ADDR_CONFIG_DEVICE_NUMBER); device++)
+        {
+            for (uint32_t function = 0; function < FIELD_SIZE(PCI_REGION_ADDR_CONFIG_FUNCTION_NUMBER); function++)
+            {
+                header = pciControllerGetDeviceHeader(pciController, bus, device, function);
+                if (header == NULL)
+                {
+                    continue;
+                }
+                if (header->deviceID != 0xffff && header->vendorID !=0xffff)
+                {
+                    pciController->pciDevices[pciController->deviceCount].pciConfig = header;
+                    pciController->pciDevices[pciController->deviceCount].bus = bus;
+                    pciController->pciDevices[pciController->deviceCount].device = device;
+                    pciController->pciDevices[pciController->deviceCount].function = function;
+                    printf("Found PCI Device with <vendorId:deviceId> -- (bus, device, function): %x:%x -- (%d, %d, %d)\n", header->vendorID, header->deviceID, bus, device, function);
+                    for (uint32_t bar = 0; bar < MAX_PCI_BAR_COUNT; bar++)
+                    {
+                        BarInfo *barInfo = &pciController->pciDevices[pciController->deviceCount].barInfos[bar];
+                        pciControllerDiscoverBarInfo(barInfo, header, bar);
+                    }
+                    pciController->deviceCount++;
+                }
+            }
+        }
+    }
+}
+
 void pciControllerConfigure(PCIController *pciController, DeviceTree *deviceTree)
 {
     DeviceNode *pciNode = deviceTreeFindNode(deviceTree, "pci");
@@ -93,4 +147,56 @@ void pciControllerConfigure(PCIController *pciController, DeviceTree *deviceTree
     {
         _decodePCIRange(&pciController->pciRegions[pciController->regionCount], addressCellCount, rangeSizeCellCount, rangeCells + i);
     }
+
+    pciControllerDiscoverDevices(pciController);
+}
+
+volatile PCIConfig *pciControllerGetDeviceHeader(PCIController *pciController, uint32_t bus, uint32_t device, uint32_t function)
+{
+
+    uint64_t offset = (((bus * 256) + (device * 8) + function) * 4096);
+    CHECK_OR_RETURN_VAL(offset < pciController->regSize, NULL, "Out of bounds device!\n");
+    uint64_t address = pciController->regBase + offset;
+    return (volatile PCIConfig*)address;
+}
+
+PCIDevice *pciControllerFindDevice(PCIController *pciController, uint32_t vendorId, uint32_t deviceId)
+{
+    for (uint32_t i = 0; i < pciController->deviceCount; i++)
+    {
+        PCIDevice *device = &pciController->pciDevices[i];
+        volatile PCIConfig *config = pciControllerGetDeviceHeader(pciController, device->bus, device->device, device->function);
+        if (!config)
+        {
+            continue;
+        }
+
+        if (config->vendorID == vendorId && config->deviceID == deviceId)
+        {
+            return device;
+        }
+    }
+
+    return NULL;
+}
+
+void *pciControllerAllocMemory(PCIController *pciController, PCIRegionSpace memoryType, uint64_t size, uint64_t alignment)
+{
+    PCIRegionConfig *region = pciControllerGetRegionByType(pciController, memoryType);
+    uint64_t base = region->cpuAddress + region->used;
+    uint64_t alignmentByteCount = 0;
+
+    if (base % alignment != 0)
+    {
+        alignmentByteCount += ROUND_UP(base, alignment) - base;
+    }
+    uint64_t allocAddr = base + alignmentByteCount;
+    uint64_t totalMemoryUsage = alignmentByteCount + size;
+    if (region->used + totalMemoryUsage > region->size)
+    {
+        printf("Cannot allocate padding: %p and size %p\n", alignmentByteCount, size);
+        return NULL;
+    }
+    region->used += totalMemoryUsage;
+    return (void *)allocAddr;
 }

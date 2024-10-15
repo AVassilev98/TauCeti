@@ -9,6 +9,23 @@
 #define PAGE_RND_DWN(addr) ((((uint64_t)addr) / PAGE_SZ) * PAGE_SZ)
 #define NUM_ELEMS(arr) (sizeof(arr) / sizeof(arr[0]))
 
+#define CHECK_OR_RETURN(cond, ...) {        \
+    if (!(cond))                            \
+    {                                       \
+        printf(__VA_ARGS__);                \
+        return;                             \
+    }                                       \
+}
+#define CHECK_OR_RETURN_VAL(cond, ret, ...) {   \
+    if (!(cond))                                \
+    {                                           \
+        printf(__VA_ARGS__);                    \
+        return ret;                             \
+    }                                           \
+}
+
+#define ROUND_UP(num, alignment) (((num + alignment - 1) / alignment) * alignment)
+
 uint8_t getHartID();
 void print(char *line);
 void printf(char *line, ...);

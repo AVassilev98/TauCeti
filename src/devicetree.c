@@ -7,7 +7,6 @@
 
 
 #define WORD_COUNT(struct) (sizeof(struct) / 4)
-#define ROUND_UP(num, alignment) (((num + alignment - 1) / alignment) * alignment)
 
 const static PropertyNameArray s_standardProperties[PROP_TYPE_COUNT] = 
 {
@@ -124,7 +123,6 @@ static void _fillDeviceNodePropertyField(DeviceNodeProperty *pDeviceNodeProperty
             int cmp = strcmp(standardPropName, propName);
             if(!cmp)
             {
-                // printf("%s, %s, %d \n", standardPropName, propName, cmp);
                 propType = i;
                 propTypeFound = true;
                 break;
