@@ -3,18 +3,15 @@ OUTPUT_ARCH( "riscv" )
 ENTRY( _start )
 
 phys_mem_start = 0x80000000;
+virt_mem_offset = 0x0;
 
 MEMORY
 {
-  boot_ram  (wxa) : ORIGIN = phys_mem_start, LENGTH = 128M
   ram  (wxa) : ORIGIN = phys_mem_start, LENGTH = 128M
 }
 
 PHDRS
 {
-  boot PT_LOAD;
-  bootdata PT_LOAD;
-  bootbss PT_LOAD;
   text PT_LOAD;
   data PT_LOAD;
   bss PT_LOAD;
@@ -23,45 +20,27 @@ PHDRS
 
 SECTIONS
 {
-  . = phys_mem_start;
-  value_of_dot_0 = .;
+  . = phys_mem_start + virt_mem_offset;
 
-  .boot : {
-    *(boot .boot.*) *(.boot .boot.*)
-  } > boot_ram : boot
-  value_of_dot_1 = .;
-
-  .bootdata : {
-    *(bootdata .bootdata.*) *(.bootdata .bootdata.*)
-  } > boot_ram : bootdata 
-  value_of_dot_2 = .;
-
-  .bootbss : {
-    *(bootbss .bootbss.*) *(.bootbss .bootbss.*)
-  } > boot_ram : bootbss 
-
-  . = .;
-  value_of_dot = .;
-
-  .text ALIGN(4K) : AT(ADDR(.text)) {
+  .text ALIGN(4K) : AT(ADDR(.text) - virt_mem_offset) {
     PROVIDE(_text_start = .);
     *(stext .stext.*) *(.text .text.*)
     PROVIDE(_text_end = .);
   } : text
 
-  .rodata ALIGN(4K) : AT(ADDR(.rodata)) {
+  .rodata ALIGN(4K) : AT(ADDR(.rodata) - virt_mem_offset) {
     PROVIDE(_rodata_start = .);
     *(.srodata .srodata.*) *(.rodata .rodata.*)
     PROVIDE(_rodata_end = .);
   } : rodata
 
-  .data ALIGN(4K) : AT(ADDR(.data)) {
+  .data ALIGN(4K) : AT(ADDR(.data) - virt_mem_offset) {
     PROVIDE(_data_start = .);
     *(.sdata .sdata.*) *(.data .data.*)
     PROVIDE(_data_end = .);
   } : data
 
-  .bss ALIGN(4K) : AT(ADDR(.bss)) {
+  .bss ALIGN(4K) : AT(ADDR(.bss) - virt_mem_offset) {
     PROVIDE(_bss_start = .);
     *(.sbss .sbss.*) *(.bss .bss.*)
     PROVIDE(_bss_end = .);

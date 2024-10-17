@@ -29,6 +29,7 @@ target_compile_options(TauCeti PRIVATE
 target_link_options(TauCeti
     PRIVATE -O0 -z max-page-size=4096 -fno-pic -no-pie -ffreestanding -fno-stack-protector -nostdlib -mcmodel=medany -T ${CMAKE_SOURCE_DIR}/src/kernel.lds
 )
+set_target_properties(TauCeti PROPERTIES LINK_DEPENDS ${CMAKE_SOURCE_DIR}/src/kernel.lds)
 
 add_custom_target(Boot
     COMMAND echo "Launching Qemu"
