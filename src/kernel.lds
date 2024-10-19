@@ -3,7 +3,12 @@ OUTPUT_ARCH( "riscv" )
 ENTRY( _start )
 
 phys_mem_start = 0x80000000;
-virt_mem_offset = 0x0;
+virt_mem_start = 0xC0000000;
+virt_mem_offset = virt_mem_start - phys_mem_start;
+
+PROVIDE(_memory_start = virt_mem_start);
+PROVIDE(_memory_size = LENGTH(ram));
+PROVIDE(_kern_virt_start = virt_mem_start + virt_mem_offset);
 
 MEMORY
 {
@@ -20,7 +25,8 @@ PHDRS
 
 SECTIONS
 {
-  . = phys_mem_start + virt_mem_offset;
+  . = phys_mem_start;
+  . += virt_mem_offset;
 
   .text ALIGN(4K) : AT(ADDR(.text) - virt_mem_offset) {
     PROVIDE(_text_start = .);
@@ -47,6 +53,4 @@ SECTIONS
   } : bss
 
   PROVIDE(_kernel_image_end = .);
-  PROVIDE(_memory_start = ORIGIN(ram));
-  PROVIDE(_memory_size = LENGTH(ram));
 }

@@ -1,9 +1,6 @@
 #pragma once
 #include "stdint.h"
 
-
-#define KERNEL_VIRT_BASE_OFFSET 0x10000000
-
 #ifdef __ASSEMBLER__
 #define V2P(a) ((a) - KERNEL_VIRT_BASE_OFFSET)
 #define P2V(a) ((a) + KERNEL_VIRT_BASE_OFFSET)
@@ -39,4 +36,5 @@ extern uint64_t _bss_end;
 extern uint64_t _kernel_image_end;
 extern uint64_t _memory_start;
 extern uint64_t _memory_size;
+extern uint64_t _kern_virt_start;
 #endif
