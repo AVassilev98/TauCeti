@@ -76,6 +76,7 @@ typedef enum BarMemoryType
 
 typedef struct BarInfo
 {
+    uint64_t virtualAddress;
     uint64_t address;
     uint64_t size;
     BarMemoryType memtype;

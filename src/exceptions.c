@@ -33,7 +33,7 @@ static const char *exception_translation_table[] =
  
  __attribute__((__aligned__(4))) void exception_handler()
 {
-    static const uint64_t offset = KERNEL_VIRT_BASE_OFFSET;
+    const uint64_t offset = (uint64_t)&_kern_virt_start;
     asm volatile("add sp, sp, %0"
     :                                       
     : "r"(offset));

@@ -9,6 +9,8 @@
 #include "printf.h"
 
 __attribute__((__aligned__(PAGE_SZ))) PageTable kernel_page_map;
+bool s_pagingEnabled = false;
+size_t s_permanentMappingsFreeAddr = PERM_MAPPINGS_MEM_START;
 TCStatus pagesMapToAnyPagingOff(VIRTUAL_ADDRESS_SV39 virt_addr, size_t numBytes, PAGE_TABLE_ENTRY_SV39 pte_val, PageTable *page_table)
 {
     return pagesMapToAddrPagingOff(virt_addr, numBytes, 0, pte_val, page_table);
@@ -61,8 +63,7 @@ TCStatus pagesMapToAddrPagingOff(VIRTUAL_ADDRESS_SV39 virt_addr, size_t numBytes
             FIELD_SET_V(child_phys_addr, PHYSICAL_ADDRESS_SV39, _PPN_PMD, FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV39, _PPN_PMD));
             FIELD_SET_V(child_phys_addr, PHYSICAL_ADDRESS_SV39, _PPN_PT, FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV39, _PPN_PT));
 
-
-            it = (PageTable *)child_phys_addr;
+            it = s_pagingEnabled ? (PageTable *)_vaddr(child_phys_addr) : (PageTable *)child_phys_addr;
         }
 
         uint32_t pte_idx = page_table_indices[NUM_ELEMS(page_table_indices) - 1];
@@ -88,7 +89,7 @@ TCStatus pagesMapToAddrPagingOff(VIRTUAL_ADDRESS_SV39 virt_addr, size_t numBytes
         FIELD_SET_V(pte_val, PAGE_TABLE_ENTRY_SV39, _PPN_PT, FIELD_GET(tmpPhysAddr, PHYSICAL_ADDRESS_SV39, _PPN_PT));
         *pte = pte_val;
 
-        printf("Mapping page %p -> %p\n", tmpVirtAddr, tmpPhysAddr);
+        // printf("Mapping page %p -> %p\n", tmpVirtAddr, tmpPhysAddr);
     }
 
     return STATUS_OK;
@@ -99,15 +100,8 @@ PageTable *get_kernel_pagemap()
     return &kernel_page_map;
 }
 
-TCStatus setUpPageTable(uint64_t *satp_val)
+static TCStatus mapNullAndUart()
 {
-    if (!satp_val)
-    {
-        return STATUS_INVALID_ARG;
-    }
-
-    uint64_t local_satp_val = 0;
-
     // setup NULL page
     {
         PAGE_TABLE_ENTRY_SV39 pte = 0;
@@ -145,18 +139,12 @@ TCStatus setUpPageTable(uint64_t *satp_val)
             printf("Error returned: %x", status);
         }
     }
-
-    FIELD_SET_V(local_satp_val, SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, _PPN,
-        ((uint64_t)&kernel_page_map) >> FIELD_SIZE(PHYSICAL_ADDRESS_SV39_OFFSET));
-    FIELD_SET_V(local_satp_val, SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, _ASID, 1);
-    FIELD_SET_C(local_satp_val, SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, _MODE, _SV39);
-
-    *satp_val = local_satp_val;
     return STATUS_OK;
 }
 
-TCStatus mapKernel(uint64_t virtAddr, PageTable *page_table)
+static TCStatus mapKernel()
 {
+    size_t virtAddr = (size_t)&_kern_virt_start;
     uint64_t baseAddress = (uint64_t)(&_text_start);
 
     // setup .text section
@@ -232,5 +220,69 @@ TCStatus mapKernel(uint64_t virtAddr, PageTable *page_table)
         }
     }
 
+    // Remainder of physical memory is RW
+    {
+        PHYSICAL_ADDRESS_SV39 phys_addr_offset =  (uint64_t)(&_kernel_image_end);
+        VIRTUAL_ADDRESS_SV39 virt_addr_offset = virtAddr + (phys_addr_offset - baseAddress);
+        uint64_t numBytes = (uint64_t)(&_memory_end) - phys_addr_offset;
+ 
+        PAGE_TABLE_ENTRY_SV39 pte = 0;
+        FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _VALID, _YES);
+        FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _READ, _YES);
+        FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _WRITE, _YES);
+        FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _EXECUTE, _NO);
+        FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _GLOBAL, _YES);
+        FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _USER, _NO);
+        FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _ACCESSED, _YES);
+        FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _DIRTY, _YES);
+
+        printf("Allocating Page: %p -> %p, numPages: %d\n", virt_addr_offset, phys_addr_offset, ROUND_UP(numBytes, PAGE_SZ) / PAGE_SZ);
+        TCStatus status = pagesMapToAddrPagingOff(virt_addr_offset, numBytes, phys_addr_offset, pte, &kernel_page_map);
+        if (status)
+        {
+            printf("Error returned: %x", status);
+        }
+    }
     return STATUS_OK;
+}
+
+void m_enablePaging()
+{
+    mapNullAndUart();
+    mapKernel();
+    uint64_t local_satp_val = 0;
+    FIELD_SET_V(local_satp_val, SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, _PPN,
+        ((uint64_t)&kernel_page_map) >> FIELD_SIZE(PHYSICAL_ADDRESS_SV39_OFFSET));
+    FIELD_SET_V(local_satp_val, SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, _ASID, 1);
+    FIELD_SET_C(local_satp_val, SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, _MODE, _SV39);
+
+    m_preparePmaForPaging();
+    asm volatile("sfence.vma x0, x0");
+    SET_CSR_REG(SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, local_satp_val);
+    s_pagingEnabled = true;
+}
+
+void *mapDmaDevice(volatile void *phys_addr, size_t bytes)
+{
+    if (VIRT_MEM_END - s_permanentMappingsFreeAddr < bytes)
+    {
+        printf("Cannot map device, not enough space!\n");
+        return NULL;
+    }
+    void *virtPtr = (void *)s_permanentMappingsFreeAddr;
+    s_permanentMappingsFreeAddr += PAGE_RND_UP(bytes);
+
+    PAGE_TABLE_ENTRY_SV39 pte = 0;
+    FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _VALID, _YES);
+    FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _READ, _YES);
+    FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _WRITE, _YES);
+    FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _EXECUTE, _NO);
+    FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _GLOBAL, _YES);
+    FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _USER, _NO);
+    FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _ACCESSED, _YES);
+    FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _DIRTY, _YES);
+
+
+    pagesMapToAddrPagingOff((uint64_t)virtPtr, PAGE_RND_UP(bytes), (PHYSICAL_ADDRESS_SV39)phys_addr, pte, get_kernel_pagemap());
+    return virtPtr;
 }

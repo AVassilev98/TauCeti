@@ -33,6 +33,15 @@ void endianB2L_64(uint64_t *out, uint64_t *in, size_t count);
 void endianB2L_32(uint32_t *out, uint32_t *in, size_t count);
 void endianB2L_16(uint16_t *out, uint16_t *in, size_t count);
 
+#define max(a,b) \
+    ({ __typeof__ (a) _a = (a); \
+        __typeof__ (b) _b = (b);\
+        _a > _b ? _a : _b; })
+#define min(a,b) \
+    ({ __typeof__ (a) _a = (a); \
+        __typeof__ (b) _b = (b);\
+        _a > _b ? _b : _a; })
+
 int strcmp(const char *, const char *);
 uint64_t hexStrToUint(char *str);
 

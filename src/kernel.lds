@@ -6,8 +6,9 @@ phys_mem_start = 0x80000000;
 virt_mem_start = 0xC0000000;
 virt_mem_offset = virt_mem_start - phys_mem_start;
 
+PROVIDE(_phys_memory_start = phys_mem_start);
 PROVIDE(_memory_start = virt_mem_start);
-PROVIDE(_memory_size = LENGTH(ram));
+PROVIDE(_memory_end = virt_mem_start + LENGTH(ram));
 PROVIDE(_kern_virt_start = virt_mem_start + virt_mem_offset);
 
 MEMORY

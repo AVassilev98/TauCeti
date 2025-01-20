@@ -122,6 +122,6 @@ void printMemLayout()
     printf(".data:  \t%p - %p\n", &_data_start,     &_data_end);
     printf(".bss:   \t%p - %p\n", &_bss_start,      &_bss_end);
     printf("k img:  \t%p - %p\n", &_memory_start,   &_kernel_image_end);
-    printf("memory: \t%p - %p\n", &_memory_start,   (uint64_t)&_memory_start + (uint64_t)&_memory_size);
+    printf("memory: \t%p - %p\n", &_memory_start,   &_memory_end);
     printf("========== MEMORY LAYOUT ==========\n");
 }

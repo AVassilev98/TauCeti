@@ -3,6 +3,7 @@
 #include "utils.h"
 #include "regutils.h"
 #include "printf.h"
+#include "mmu.h"
 
 static void _decodePCIRange(PCIRegionConfig *config, uint32_t addressCellCount, uint32_t sizeCellCount, uint32_t *data)
 {
@@ -92,6 +93,7 @@ static void pciControllerDiscoverDevices(PCIController *pciController)
                 {
                     continue;
                 }
+                header = mapDmaDevice(header, PAGE_SZ);
                 if (header->deviceID != 0xffff && header->vendorID !=0xffff)
                 {
                     pciController->pciDevices[pciController->deviceCount].pciConfig = header;
@@ -166,7 +168,7 @@ PCIDevice *pciControllerFindDevice(PCIController *pciController, uint32_t vendor
     for (uint32_t i = 0; i < pciController->deviceCount; i++)
     {
         PCIDevice *device = &pciController->pciDevices[i];
-        volatile PCIConfig *config = pciControllerGetDeviceHeader(pciController, device->bus, device->device, device->function);
+        volatile PCIConfig *config = device->pciConfig;
         if (!config)
         {
             continue;

@@ -48,9 +48,10 @@ BochsDisplay bochs = {};
 
     const uint32_t xRes = 1920;
     const uint32_t yRes = 1080;
+    initAllocator();
 
-    printf("Device Tree Addr %p\n", deviceTreeAddr);
-    deviceTreeParseBlob(&deviceTree, deviceTreeAddr);
+    printf("Device Tree Addr %p\n", _vaddr(deviceTreeAddr));
+    deviceTreeParseBlob(&deviceTree, _vaddr(deviceTreeAddr));
     deviceTreePrint(&deviceTree);
     PCIController controller;
     pciControllerConfigure(&controller, &deviceTree);
@@ -104,28 +105,14 @@ __attribute__((__aligned__(4))) void m_main()
         setup_machine_exceptions(); 
 
 
-        setup_pma();
+        m_setup_pma();
 
         SET_CSR_REG(medeleg, UINT64_MAX);
         SET_CSR_REG(mideleg, UINT64_MAX);
 
         printf("%p\n", &main);
         setup_supervisor_exceptions();
-
-        // set registers to virtual
-        // volatile uint64_t virt_offset = (uint64_t)&_memory_start;
-        // volatile uint64_t supervisor_return_addr = (uint64_t)&idle + virt_offset;
-
-
-        uint64_t satp_val = 0;
-        setUpPageTable(&satp_val);
-        PageTable *pgd = get_kernel_pagemap();
-        mapKernel((uint64_t)&_kern_virt_start, pgd);
-
-        // initialized = true;
-
-        asm volatile("sfence.vma x0, x0");
-        SET_CSR_REG(SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, satp_val);
+        m_enablePaging();
 
         uint64_t higherHalfOffset = (uint64_t)&_kern_virt_start - (uint64_t)&_text_start;
 

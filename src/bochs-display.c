@@ -1,5 +1,6 @@
 
 #include "bochs-display.h"
+#include "mmu.h"
 #include "pci.h"
 #include "utils.h"
 #include <stdint.h>
@@ -45,6 +46,7 @@ static void bochsDisplayMapBar(BochsDisplay *display, PCIController *pciControll
     volatile uint32_t *bar = &display->device->pciConfig->bar0 + barIdx;
 
     info->address = (uint64_t)addr;
+    info->virtualAddress = (uint64_t)mapDmaDevice((void *)info->address, info->size);
     uint32_t lowerHalfAddr = info->address & 0xFFFFFFFF;
     uint32_t upperHalfAddr = info->address >> 32;
 
@@ -53,6 +55,7 @@ static void bochsDisplayMapBar(BochsDisplay *display, PCIController *pciControll
     {
         *(bar + 1) = upperHalfAddr;
     }
+
 }
 
 bool bochsDisplayTryCreate(BochsDisplay *display, PCIController *pciController)
@@ -78,7 +81,7 @@ bool bochsDisplayTryCreate(BochsDisplay *display, PCIController *pciController)
 void bochsDisplayConfigure(BochsDisplay *bd, uint16_t xRes, uint16_t yRes, uint16_t bpp)
 {
 
-    uint64_t barConfigAddr = bd->device->barInfos[2].address;
+    uint64_t barConfigAddr = bd->device->barInfos[2].virtualAddress;
     bochs_read_register((void *)barConfigAddr, BOCHS_VBE_INDEX_VERSION);
 
     bochs_write_register((void *)barConfigAddr, BOCHS_VBE_INDEX_ENABLE, 0);
@@ -95,5 +98,5 @@ void bochsDisplayConfigure(BochsDisplay *bd, uint16_t xRes, uint16_t yRes, uint1
 void bochsDisplayPutPixel(BochsDisplay *bd, uint16_t x, uint16_t y, uint32_t color);
 volatile void *bochsDisplayGetFramebuffer(BochsDisplay *bd)
 {
-    return (void *)bd->device->barInfos[0].address;
+    return (void *)bd->device->barInfos[0].virtualAddress;
 }
