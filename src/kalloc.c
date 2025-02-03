@@ -286,7 +286,7 @@ PAGE *kalloc_physical_frame()
         return NULL;
     }
     setBit(s_physMemAllocator.pageAllocations, freePageBit, true);
-    return (PAGE *)((size_t)MEMORY_OFFSET + freePageBit * PAGE_SZ);
+    return (PAGE *)((size_t)PHYS_MEM_START + freePageBit * PAGE_SZ);
 }
 
 void kfree_physical_frame(PAGE *pPage)
@@ -297,7 +297,7 @@ void kfree_physical_frame(PAGE *pPage)
         printf("Page pointer is not aligned to a page boundary! Expected: %p, Given: %p\n", pRoundedPage, pPage);
     }
 
-    uint64_t memoryOffset = ((size_t)pPage - (size_t)MEMORY_OFFSET);
+    uint64_t memoryOffset = ((size_t)pPage - (size_t)PHYS_MEM_START);
     uint32_t pageNum = memoryOffset / PAGE_SZ;
     setBit(s_physMemAllocator.pageAllocations, pageNum, false);
 }

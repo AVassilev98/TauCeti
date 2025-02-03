@@ -8,8 +8,8 @@ typedef struct PageTable
     PAGE_TABLE_ENTRY_SV39   ptes[1 << 9];
 } PageTable;
 
-#define _vaddr(addr) (addr + ((size_t)&_memory_start - (size_t)&_phys_memory_start))
-#define _paddr(addr) (addr - ((size_t)&_memory_start - (size_t)&_phys_memory_start))
+#define _vaddr(addr) (addr + (PAGE_OFFSET))
+#define _paddr(addr) (addr - (PAGE_OFFSET))
 
 void m_enablePaging();
 TCStatus pagesMapToAnyPagingOff(VIRTUAL_ADDRESS_SV39 virt_addr, size_t numBytes, PAGE_TABLE_ENTRY_SV39 pte_val, PageTable *page_table);

@@ -146,8 +146,6 @@ __attribute__((__aligned__(4))) void m_main()
     unsigned hartId = getHartID();
     if (hartId == 0)
     {
-        printf("text_start: %p\n", &_kern_virt_start);
-
         uint64_t val = 0;
         GET_CSR_REG(MACHINE_STATUS, val);
         printf("DEBUG: %llx\n", val);
@@ -177,19 +175,17 @@ __attribute__((__aligned__(4))) void m_main()
         printf("%p\n", &main);
         m_enablePaging();
 
-        uint64_t higherHalfOffset = (uint64_t)&_kern_virt_start - (uint64_t)&_text_start;
-
         printf("Paging now enabled!\n");
         printf("Main Address: %p\n", &main);
-        uint64_t ret_addr = (uint64_t)&main + higherHalfOffset;
+        uint64_t ret_addr = _vaddr((uint64_t)main);
         printf("Jumping to: %p\n", ret_addr);
         SET_CSR_REG(MACHINE_EXCEPTION_PROGRAM_COUNTER, ret_addr);
 
         printf("%p\n", ret_addr);
 
         // Adjust pointer registers
-        asm volatile("add x2, x2, %0":: "r" (higherHalfOffset)); // Stack Pointer (sp)
-        asm volatile("add x8, x8, %0":: "r" (higherHalfOffset)); // Frame Pointer (fp)
+        asm volatile("add x2, x2, %0":: "r" (PAGE_OFFSET)); // Stack Pointer (sp)
+        asm volatile("add x8, x8, %0":: "r" (PAGE_OFFSET)); // Frame Pointer (fp)
 
         // Reset other registers
         asm volatile("li x0, 0");       // Zero Register    (zero)

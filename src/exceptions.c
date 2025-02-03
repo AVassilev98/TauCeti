@@ -51,9 +51,6 @@ static void _handleTimerInterrupt()
 
 void handle_exception()
 {
-    // Save caller saved registers
-
-
     printf("Handling Interrupt...\n");
 
     uint64_t stcause_val = UINT64_MAX;

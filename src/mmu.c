@@ -1,4 +1,5 @@
 #include "kalloc.h"
+#include "kerneldef.h"
 #include "riscv.h"
 #include "mmu.h"
 #include "regutils.h"
@@ -144,14 +145,11 @@ static TCStatus mapNullAndUart()
 
 static TCStatus mapKernel()
 {
-    size_t virtAddr = (size_t)&_kern_virt_start;
-    uint64_t baseAddress = (uint64_t)(&_text_start);
-
     // setup .text section
     {
         PHYSICAL_ADDRESS_SV39 phys_addr_offset =  (uint64_t)(&_text_start);
         printf("text start %p\n", phys_addr_offset);
-        VIRTUAL_ADDRESS_SV39 virt_addr_offset = virtAddr + (phys_addr_offset - baseAddress);
+        VIRTUAL_ADDRESS_SV39 virt_addr_offset = _vaddr(phys_addr_offset);
         uint64_t numBytes = (uint64_t)(&_text_end) - phys_addr_offset;
 
         PAGE_TABLE_ENTRY_SV39 pte = 0;
@@ -175,7 +173,7 @@ static TCStatus mapKernel()
     // setup .rodata section
     {
         PHYSICAL_ADDRESS_SV39 phys_addr_offset =  (uint64_t)(&_rodata_start);
-        VIRTUAL_ADDRESS_SV39 virt_addr_offset = virtAddr + (phys_addr_offset - baseAddress);
+        VIRTUAL_ADDRESS_SV39 virt_addr_offset = _vaddr(phys_addr_offset);
         uint64_t numBytes = (uint64_t)(&_rodata_end) - phys_addr_offset;
 
         PAGE_TABLE_ENTRY_SV39 pte = 0;
@@ -199,7 +197,7 @@ static TCStatus mapKernel()
     //setup .data && .bss sections
     {
         PHYSICAL_ADDRESS_SV39 phys_addr_offset =  (uint64_t)(&_data_start);
-        VIRTUAL_ADDRESS_SV39 virt_addr_offset = virtAddr + (phys_addr_offset - baseAddress);
+        VIRTUAL_ADDRESS_SV39 virt_addr_offset = _vaddr(phys_addr_offset);
         uint64_t numBytes = (uint64_t)(&_bss_end) - phys_addr_offset;
  
         PAGE_TABLE_ENTRY_SV39 pte = 0;
@@ -223,7 +221,7 @@ static TCStatus mapKernel()
     // Remainder of physical memory is RW
     {
         PHYSICAL_ADDRESS_SV39 phys_addr_offset =  ROUND_UP((uint64_t)(&_kernel_image_end), PAGE_SZ);
-        VIRTUAL_ADDRESS_SV39 virt_addr_offset = virtAddr + (phys_addr_offset - baseAddress);
+        VIRTUAL_ADDRESS_SV39 virt_addr_offset = _vaddr(phys_addr_offset);
         uint64_t numBytes = (uint64_t)(&_memory_end) - phys_addr_offset;
  
         PAGE_TABLE_ENTRY_SV39 pte = 0;
@@ -264,7 +262,7 @@ void m_enablePaging()
 
 void *mapDmaDevice(volatile void *phys_addr, size_t bytes)
 {
-    if (VIRT_MEM_END - s_permanentMappingsFreeAddr < bytes)
+    if (SYMBOL_ADDR(_memory_end) - s_permanentMappingsFreeAddr < bytes)
     {
         printf("Cannot map device, not enough space!\n");
         return NULL;

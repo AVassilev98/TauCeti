@@ -3,13 +3,8 @@ OUTPUT_ARCH( "riscv" )
 ENTRY( _start )
 
 phys_mem_start = 0x80000000;
-virt_mem_start = 0xC0000000;
-virt_mem_offset = virt_mem_start - phys_mem_start;
+virt_mem_start = 0xFFFFFFC000000000;
 
-PROVIDE(_phys_memory_start = phys_mem_start);
-PROVIDE(_memory_start = virt_mem_start);
-PROVIDE(_memory_end = virt_mem_start + LENGTH(ram));
-PROVIDE(_kern_virt_start = virt_mem_start + virt_mem_offset);
 
 MEMORY
 {
@@ -27,27 +22,30 @@ PHDRS
 SECTIONS
 {
   . = phys_mem_start;
-  . += virt_mem_offset;
+  . += virt_mem_start;
 
-  .text ALIGN(4K) : AT(ADDR(.text) - virt_mem_offset) {
+  PROVIDE(_memory_start = .);
+  PROVIDE(_memory_end = . + LENGTH(ram));
+
+  .text ALIGN(4K) : AT(ADDR(.text) - virt_mem_start) {
     PROVIDE(_text_start = .);
     *(stext .stext.*) *(.text .text.*)
     PROVIDE(_text_end = .);
   } : text
 
-  .rodata ALIGN(4K) : AT(ADDR(.rodata) - virt_mem_offset) {
+  .rodata ALIGN(4K) : AT(ADDR(.rodata) - virt_mem_start) {
     PROVIDE(_rodata_start = .);
     *(.srodata .srodata.*) *(.rodata .rodata.*)
     PROVIDE(_rodata_end = .);
   } : rodata
 
-  .data ALIGN(4K) : AT(ADDR(.data) - virt_mem_offset) {
+  .data ALIGN(4K) : AT(ADDR(.data) - virt_mem_start) {
     PROVIDE(_data_start = .);
     *(.sdata .sdata.*) *(.data .data.*)
     PROVIDE(_data_end = .);
   } : data
 
-  .bss ALIGN(4K) : AT(ADDR(.bss) - virt_mem_offset) {
+  .bss ALIGN(4K) : AT(ADDR(.bss) - virt_mem_start) {
     PROVIDE(_bss_start = .);
     *(.sbss .sbss.*) *(.bss .bss.*)
     PROVIDE(_bss_end = .);

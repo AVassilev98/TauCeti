@@ -24,6 +24,10 @@ add_executable(TauCeti
 )
 SET(CMAKE_EXPORT_COMPILE_COMMANDS TRUE CACHE INTERNAL "")
 SET(CMAKE_SHARED_LIBRARY_LINK_C_FLAGS "" CACHE INTERNAL "")
+
+add_definitions(-DPHYS_MEM_START=0x80000000)
+add_definitions(-DPAGE_OFFSET=0xFFFFFFC000000000)
+
 target_compile_options(TauCeti PRIVATE 
     $<$<COMPILE_LANGUAGE:C>:-Wall -Werror -O0 -g -fno-pic -no-pie -fno-omit-frame-pointer -ggdb -gdwarf-2 -MD -mcmodel=medany -ffreestanding -fno-common -nostdlib -mno-relax>
     $<$<COMPILE_LANGUAGE:ASM>: -fno-pic>
