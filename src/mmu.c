@@ -222,7 +222,7 @@ static TCStatus mapKernel()
 
     // Remainder of physical memory is RW
     {
-        PHYSICAL_ADDRESS_SV39 phys_addr_offset =  (uint64_t)(&_kernel_image_end);
+        PHYSICAL_ADDRESS_SV39 phys_addr_offset =  ROUND_UP((uint64_t)(&_kernel_image_end), PAGE_SZ);
         VIRTUAL_ADDRESS_SV39 virt_addr_offset = virtAddr + (phys_addr_offset - baseAddress);
         uint64_t numBytes = (uint64_t)(&_memory_end) - phys_addr_offset;
  

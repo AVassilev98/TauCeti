@@ -14,6 +14,9 @@
 #define FIELD_SET_C(out, reg, field, const) (out = ((out & (~FIELD_SHIFTMASK(reg##field))) | (((uint64_t)reg##field##const << FIELD_SHIFT_B(reg##field)) & FIELD_SHIFTMASK(reg##field))))
 #define FIELD_GET(regval, reg, field) ((regval >> FIELD_SHIFT_B(reg##field)) & FIELD_MASK(reg##field))
 
+#define BIT_SET(bit) (1UL << bit)
+#define BIT_SET_64(bit) (1ULL << bit)
+
 #define GET_CSR_REG(reg, value)                 \
         asm volatile("csrr %0, "STRINGIFY(reg)  \
         : "=r" (value))

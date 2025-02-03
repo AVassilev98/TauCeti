@@ -1,4 +1,5 @@
 #include "bochs-display.h"
+#include "cpuinfo.h"
 #include "kerneldef.h"
 #include "stdint.h"
 #include "utils.h"
@@ -19,16 +20,38 @@ void setup_supervisor_exceptions()
 {
     uint64_t stvec_val = 0;
     FIELD_SET_C(stvec_val, SUPERVISOR_TRAP_VECTOR, _MODE, _DIRECT);
-    FIELD_SET_V(stvec_val, SUPERVISOR_TRAP_VECTOR, _BASE, ((uint64_t)exception_handler) >> 2);
+    FIELD_SET_V(stvec_val, SUPERVISOR_TRAP_VECTOR, _BASE, ((uint64_t)_trap) >> 2);
     SET_CSR_REG(SUPERVISOR_TRAP_VECTOR, stvec_val);
 }
 
 void setup_machine_exceptions()
 {
-    uint64_t stvec_val = 0;
-    FIELD_SET_C(stvec_val, MACHINE_TRAP_VECTOR, _MODE, _DIRECT);
-    FIELD_SET_V(stvec_val, MACHINE_TRAP_VECTOR, _BASE, ((uint64_t)exception_handler) >> 2);
-    SET_CSR_REG(MACHINE_TRAP_VECTOR, stvec_val);
+    /* 
+    * medeleg has a bit position allocated for every synchronous exception ... with
+    * the index of the bit position equal to the value returned in the mcause register       
+    */
+    uint64_t medeleg_val = BIT_SET_64(SUPERVISOR_CAUSE_EXCEPTION_CODE_INST_MISALIGNED)
+                         | BIT_SET_64(SUPERVISOR_CAUSE_EXCEPTION_CODE_INST_ACCESS_FAULT)
+                         | BIT_SET_64(SUPERVISOR_CAUSE_EXCEPTION_CODE_INST_ILLEGAL)
+                         | BIT_SET_64(SUPERVISOR_CAUSE_EXCEPTION_CODE_BREAKPOINT)
+                         | BIT_SET_64(SUPERVISOR_CAUSE_EXCEPTION_CODE_LOAD_ACCESS_FAULT)
+                         | BIT_SET_64(SUPERVISOR_CAUSE_EXCEPTION_CODE_AMO_MISALIGNED)
+                         | BIT_SET_64(SUPERVISOR_CAUSE_EXCEPTION_CODE_AMO_ACCESS_FAULT)
+                         | BIT_SET_64(SUPERVISOR_CAUSE_EXCEPTION_CODE_U_ENVIRONMENT_CALL)
+                         | BIT_SET_64(SUPERVISOR_CAUSE_EXCEPTION_CODE_S_ENVIRONMENT_CALL)
+                         | BIT_SET_64(SUPERVISOR_CAUSE_EXCEPTION_CODE_INST_PAGE_FAULT)
+                         | BIT_SET_64(SUPERVISOR_CAUSE_EXCEPTION_CODE_LOAD_PAGE_FAULT)
+                         | BIT_SET_64(SUPERVISOR_CAUSE_EXCEPTION_CODE_STORE_PAGE_FAULT);
+
+    uint64_t mideleg_val = BIT_SET_64(SUPERVISOR_CAUSE_INTERRUPT_CODE_SOFTWARE_USER)
+                         | BIT_SET_64(SUPERVISOR_CAUSE_INTERRUPT_CODE_SOFTWARE_SUPERVISOR)
+                         | BIT_SET_64(SUPERVISOR_CAUSE_INTERRUPT_CODE_TIMER_USER)
+                         | BIT_SET_64(SUPERVISOR_CAUSE_INTERRUPT_CODE_TIMER_SUPERVISOR)
+                         | BIT_SET_64(SUPERVISOR_CAUSE_INTERRUPT_CODE_EXTERNAL_USER)
+                         | BIT_SET_64(SUPERVISOR_CAUSE_INTERRUPT_CODE_EXTERNAL_SUPERVISOR);
+
+    SET_CSR_REG(medeleg, medeleg_val);
+    SET_CSR_REG(mideleg, mideleg_val);
 }
 
 void idle()
@@ -41,9 +64,26 @@ uint64_t deviceTreeAddr = 0;
 DeviceTree deviceTree = {};
 BochsDisplay bochs = {};
 
+void enable_timer_interrupts(uint64_t timebase)
+{
+    // Enable timer interrupts
+    uint64_t sie_value = 0;
+    GET_CSR_REG(SUPERVISOR_INTERRUPT_ENABLE, sie_value);
+    FIELD_SET_C(sie_value, SUPERVISOR_INTERRUPT_ENABLE, _SUPERVISOR_TIMER, _ENABLE);
+    SET_CSR_REG(SUPERVISOR_INTERRUPT_ENABLE, sie_value);
+
+    // Set our first timer interrupt
+    uint64_t time = 0;
+    GET_CSR_REG(TIME, time);
+    time += timebase; // 1 second from now
+    SET_CSR_REG(SUPERVISOR_TIME_COMPARE, time);
+
+}
+
 // Jump here from entry.S
  __attribute__((__aligned__(4))) void main()
 {
+    setup_supervisor_exceptions();
     asm volatile("add x1, x0, %0":: "r" ((uint64_t)&idle)); // Return Address (ra)
 
     const uint32_t xRes = 1920;
@@ -53,6 +93,10 @@ BochsDisplay bochs = {};
     printf("Device Tree Addr %p\n", _vaddr(deviceTreeAddr));
     deviceTreeParseBlob(&deviceTree, _vaddr(deviceTreeAddr));
     deviceTreePrint(&deviceTree);
+
+    CPUInfo *cpuInfo = tryCreateCpuInfo(&deviceTree);
+    enable_timer_interrupts(cpuInfo->timebase);
+
     PCIController controller;
     pciControllerConfigure(&controller, &deviceTree);
     bochsDisplayTryCreate(&bochs, &controller);
@@ -60,18 +104,38 @@ BochsDisplay bochs = {};
 
     volatile uint32_t *framebuffer = bochsDisplayGetFramebuffer(&bochs);
 
-    for (uint32_t i = 0; i < xRes; i++)
+    const uint32_t colors[] = {0x00ff0000, 0x0000ff00, 0x000000ff, 0x00ffff00, 0x00ff00ff};
+    uint32_t colorIdx = 0;
+    while (true)
     {
-        for (uint32_t j = 0; j < yRes; j++)
+        volatile uint32_t *framebufferTmp = framebuffer;
+        uint32_t color = colors[colorIdx];
+        colorIdx = (colorIdx + 1) % (sizeof(colors) / sizeof(*colors));
+        for (uint32_t i = 0; i < xRes; i++)
         {
-            *framebuffer = 0x00ff0000;
-            framebuffer++;
+            for (uint32_t j = 0; j < yRes; j++)
+            {
+                *framebufferTmp = color;
+                framebufferTmp++;
+            }
         }
     }
 
     while (1)
     {
     }
+}
+
+static void m_setup_timer()
+{
+    uint64_t mcounteren_val = 0;
+    FIELD_SET_C(mcounteren_val, MACHINE_COUNTER_ENABLE, _TIMER, _ALLOW);
+    SET_CSR_REG(MACHINE_COUNTER_ENABLE, mcounteren_val);
+
+    uint64_t menvcfg_val = 0;
+    GET_CSR_REG(MACHINE_ENVIRONMENT_CONFIG, menvcfg_val);
+    FIELD_SET_C(menvcfg_val, MACHINE_ENVIRONMENT_CONFIG, _STCE, _ENABLE);
+    SET_CSR_REG(MACHINE_ENVIRONMENT_CONFIG, menvcfg_val);
 }
 
 __attribute__((__aligned__(4))) void m_main() 
@@ -86,8 +150,11 @@ __attribute__((__aligned__(4))) void m_main()
 
         uint64_t val = 0;
         GET_CSR_REG(MACHINE_STATUS, val);
+        printf("DEBUG: %llx\n", val);
         FIELD_SET_C(val, MACHINE_STATUS, _MACHINE_PREVIOUS_PRIVILEGE, _SUPERVISOR);
+        FIELD_SET_C(val, MACHINE_STATUS, _SUPERVISOR_INTERRUPTS_ENABLED, _YES);
         SET_CSR_REG(MACHINE_STATUS, val);
+
 
         uint64_t pmpcfg = 0;
         FIELD_SET_C(pmpcfg, PHYSICAL_MEMORY_PROTECTION_CONFIG, _READ, _YES);
@@ -103,15 +170,11 @@ __attribute__((__aligned__(4))) void m_main()
 
         // delegate all interrupts and exceptions to supervisor
         setup_machine_exceptions(); 
-
+        m_setup_timer();
 
         m_setup_pma();
 
-        SET_CSR_REG(medeleg, UINT64_MAX);
-        SET_CSR_REG(mideleg, UINT64_MAX);
-
         printf("%p\n", &main);
-        setup_supervisor_exceptions();
         m_enablePaging();
 
         uint64_t higherHalfOffset = (uint64_t)&_kern_virt_start - (uint64_t)&_text_start;
@@ -167,5 +230,4 @@ __attribute__((__aligned__(4))) void m_main()
     else {
         while (true) {}
     }
-
 }

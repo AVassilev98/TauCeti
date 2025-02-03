@@ -10,6 +10,7 @@ project(TauCeti
 include_directories(include)
 add_executable(TauCeti
     src/entry.s
+    src/trap.s
     src/entry.c
     src/utils.c
     src/kalloc.c
@@ -19,6 +20,7 @@ add_executable(TauCeti
     src/pci.c
     src/bochs-display.c
     src/printf.c
+    src/cpuinfo.c
 )
 SET(CMAKE_EXPORT_COMPILE_COMMANDS TRUE CACHE INTERNAL "")
 SET(CMAKE_SHARED_LIBRARY_LINK_C_FLAGS "" CACHE INTERNAL "")

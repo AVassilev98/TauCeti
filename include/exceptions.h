@@ -1,3 +1,3 @@
 #pragma once
 
-void exception_handler();
+void _trap();

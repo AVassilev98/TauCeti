@@ -24,6 +24,7 @@ const static PropertyNameArray s_standardProperties[PROP_TYPE_COUNT] =
         "offset",
         "riscv,cboz-block-size",
         "riscv,cbom-block-size",
+        "timebase-frequency"
     }},
     [PROP_TYPE_U64] = {.propertyNames = {
     }},
