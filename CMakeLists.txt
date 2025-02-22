@@ -58,6 +58,12 @@ add_custom_target(TauCetiIso
 )
 
 add_custom_command(
+    OUTPUT ${CMAKE_BINARY_DIR}/iso_root/boot/background.png
+    DEPENDS TauCetiIso
+    COMMAND cp -v ${CMAKE_SOURCE_DIR}/bootcfg/background.png ${CMAKE_BINARY_DIR}/iso_root/boot/
+)
+
+add_custom_command(
     OUTPUT  ${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd
     COMMAND mkdir -p ${CMAKE_BINARY_DIR}/ovmf
     COMMAND curl -Lo ${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd https://github.com/osdev0/edk2-ovmf-nightly/releases/latest/download/ovmf-code-riscv64.fd
@@ -82,6 +88,7 @@ add_custom_target(Boot
         -cdrom ${CMAKE_BINARY_DIR}/TauCeti.iso
     DEPENDS TauCetiIso qemu
     DEPENDS ${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd
+    DEPENDS ${CMAKE_BINARY_DIR}/iso_root/boot/background.png
 )
 
 add_custom_target(Debug
@@ -91,4 +98,5 @@ add_custom_target(Debug
         -cdrom ${CMAKE_BINARY_DIR}/TauCeti.iso
     DEPENDS TauCetiIso qemu
     DEPENDS ${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd
+    DEPENDS ${CMAKE_BINARY_DIR}/iso_root/boot/background.png
 )
