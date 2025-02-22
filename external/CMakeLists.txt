@@ -5,7 +5,7 @@ cmake_policy(SET CMP0097 NEW)
 
 ExternalProject_Add(qemu
     GIT_REPOSITORY    https://github.com/qemu/qemu.git   
-    GIT_TAG           46300ebc385c2907548f44a5976e29145f6d6cdb
+    GIT_TAG           v9.2.0
     GIT_SHALLOW       1
     GIT_SUBMODULES    ""
     UPDATE_DISCONNECTED TRUE
@@ -30,6 +30,23 @@ FetchContent_Populate(
     INSTALL_COMMAND   ""
     TEST_COMMAND      ""
     )
+
+ExternalProject_Add(limine
+    GIT_REPOSITORY    https://github.com/limine-bootloader/limine.git
+    GIT_TAG           v8.7.0-binary
+    GIT_SHALLOW       1
+    GIT_SUBMODULES    ""
+    UPDATE_DISCONNECTED TRUE
+    SOURCE_DIR        ${CMAKE_CURRENT_SOURCE_DIR}/limine
+    BINARY_DIR        ${CMAKE_CURRENT_SOURCE_DIR}/limine
+    CONFIGURE_COMMAND ""
+    BUILD_COMMAND     make
+    UPDATE_COMMAND    "" # Don't update each build
+    INSTALL_COMMAND   ""
+    TEST_COMMAND      ""
+    )
+set(limine_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/limine_pkg CACHE INTERNAL "")
+set(LIMINE_BINARY ${CMAKE_CURRENT_SOURCE_DIR}/limine/limine CACHE INTERNAL "")
 
 # Set these otherwise CMake complains that the cross-compiler doesn't work
 set(CMAKE_C_COMPILER_WORKS 1 CACHE INTERNAL "")

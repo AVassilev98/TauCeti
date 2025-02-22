@@ -1,55 +1,51 @@
-OUTPUT_ARCH( "riscv" )
-
-ENTRY( _start )
-
-phys_mem_start = 0x80000000;
-virt_mem_start = 0xFFFFFFC000000000;
-
-
-MEMORY
-{
-  ram  (wxa) : ORIGIN = phys_mem_start, LENGTH = 128M
-}
+OUTPUT_FORMAT(elf64-littleriscv)
+ENTRY(main)
 
 PHDRS
 {
-  text PT_LOAD;
-  data PT_LOAD;
-  bss PT_LOAD;
-  rodata PT_LOAD;
+    limine_requests PT_LOAD;
+    text PT_LOAD;
+    rodata PT_LOAD;
+    data PT_LOAD;
 }
 
 SECTIONS
 {
-  . = phys_mem_start;
-  . += virt_mem_start;
+    . = 0xffffffff80000000;
 
-  PROVIDE(_memory_start = .);
-  PROVIDE(_memory_end = . + LENGTH(ram));
+    .limine_requests : {
+        KEEP(*(.limine_requests_start))
+        KEEP(*(.limine_requests))
+        KEEP(*(.limine_requests_end))
+    } :limine_requests
 
-  .text ALIGN(4K) : AT(ADDR(.text) - virt_mem_start) {
-    PROVIDE(_text_start = .);
-    *(stext .stext.*) *(.text .text.*)
-    PROVIDE(_text_end = .);
-  } : text
+    . = ALIGN(CONSTANT(MAXPAGESIZE));
 
-  .rodata ALIGN(4K) : AT(ADDR(.rodata) - virt_mem_start) {
-    PROVIDE(_rodata_start = .);
-    *(.srodata .srodata.*) *(.rodata .rodata.*)
-    PROVIDE(_rodata_end = .);
-  } : rodata
+    .text : {
+        *(.text .text.*)
+    } :text
 
-  .data ALIGN(4K) : AT(ADDR(.data) - virt_mem_start) {
-    PROVIDE(_data_start = .);
-    *(.sdata .sdata.*) *(.data .data.*)
-    PROVIDE(_data_end = .);
-  } : data
+    . = ALIGN(CONSTANT(MAXPAGESIZE));
 
-  .bss ALIGN(4K) : AT(ADDR(.bss) - virt_mem_start) {
-    PROVIDE(_bss_start = .);
-    *(.sbss .sbss.*) *(.bss .bss.*)
-    PROVIDE(_bss_end = .);
-  } : bss
+    .rodata : {
+        *(.rodata .rodata.*)
+    } :rodata
 
-  PROVIDE(_kernel_image_end = .);
+    . = ALIGN(CONSTANT(MAXPAGESIZE));
+
+    .data : {
+        *(.data .data.*)
+        *(.sdata .sdata.*)
+    } :data
+
+    .bss : {
+        *(.sbss .sbss.*)
+        *(.bss .bss.*)
+        *(COMMON)
+    } :data
+
+    /DISCARD/ : {
+        *(.eh_frame*)
+        *(.note .note.*)
+    }
 }

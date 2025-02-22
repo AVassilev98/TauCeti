@@ -11,10 +11,19 @@
 
 #define USED_BLOCK_MAGIC_VAL 0xfedcba91
 
+typedef struct PhysicalMemoryAllocatorRange
+{
+    uintptr_t startAddress;
+    uintptr_t endAddress;
+    size_t numAvailablePages;
+    uint8_t *pageAllocationsBitVec;
+    size_t pageAllocationsBitVecSize;    
+} PhysicalMemoryAllocatorRange;
+
 typedef struct PhysicalMemoryAllocator
 {
-    uint32_t numPages;
-    uint8_t *pageAllocations;
+    PhysicalMemoryAllocatorRange allocationRanges[MAX_USABLE_MEMORY_ENTRIES];
+    size_t numAllocationRanges;
 } PhysicalMemoryAllocator;
 static PhysicalMemoryAllocator s_physMemAllocator;
 
@@ -191,14 +200,12 @@ void vfree(void *ptr)
 
 void initAllocator()
 {
-    uint8_t *kernelEndPage = (uint8_t *)PAGE_RND_UP(&_kernel_image_end);
-    uint32_t freeMemoryBytes = ((size_t)kernelEndPage - (size_t)&_memory_start);
     freeHeadSentinel.prev = NULL;
     freeHeadSentinel.next = &freeTailSentinel;
     freeHeadSentinel.size = 0;
     freeTailSentinel.prev = &freeHeadSentinel;
-    freeTailSentinel.startAddr = VIRT_ALLOC_MEM_START;
-    freeTailSentinel.size = min(freeMemoryBytes, VIRT_ALLOC_MEM_END - VIRT_ALLOC_MEM_START);
+    freeTailSentinel.startAddr = getMMU()->hhdmOffset + (896 * MB);
+    freeTailSentinel.size = 64 * MB;
 
     usedHeadSentinel.prev = NULL;
     usedHeadSentinel.next = &usedTailSentinel;
@@ -232,44 +239,109 @@ static void setBits(uint8_t *bits, uint32_t startBit, uint32_t numBits, bool val
     }
 }
 
-void m_setup_pma()
+void initPhysicalMemoryAllocator()
 {
-    uint32_t numPages = ((uint64_t)&_memory_end - (uint64_t)&_memory_start) / PAGE_SZ;
-    uint32_t bytesAllocated = (numPages + 7) / 8;
-    uint32_t pagesAllocated = (bytesAllocated + PAGE_SZ - 1) / PAGE_SZ;
-    uint8_t *kernelEndPage = (uint8_t *)PAGE_RND_UP(&_kernel_image_end);
-    uint32_t freeMemoryBytes = ((size_t)kernelEndPage - (size_t)&_memory_start);
-    uint32_t numKernelPages = freeMemoryBytes / PAGE_SZ;
+    MMU *mmu = getMMU();
+    size_t totalRequiredSizeBytes = 0;
+    s_physMemAllocator.numAllocationRanges = mmu->usableMemoryRangeCount;
 
-    // Put the physical memory allocator buffer in the first page following the kernel image
-    s_physMemAllocator.pageAllocations = kernelEndPage;
-    printf("Kernel End Page: %p\n", kernelEndPage);
-    s_physMemAllocator.numPages = numPages;
-    // Clear the memory
-    memset(s_physMemAllocator.pageAllocations, 0, bytesAllocated);
-    // Set the initial N bits in allocator (kernel image pages + allocator pages) to 
-    // indicate that these pages are allocated
-    setBits(s_physMemAllocator.pageAllocations, 0, numKernelPages + pagesAllocated, true);
-    // If the number of pages is not divisible by 8, we have extra pages in the allocator 
-    // structure which do not exist in physical memory. Set these as allocated as well
-    if (numPages % 8 != 0)
+    for (size_t i = 0; i < mmu->usableMemoryRangeCount; i++)
     {
-        uint32_t excessBits = (bytesAllocated * 8) - numPages;
-        setBits(s_physMemAllocator.pageAllocations, numPages, excessBits, true);
+        size_t rangeSize = mmu->usableMemoryRanges[i].size;
+        size_t rangeNumPages = PAGE_RND_DWN(rangeSize) / PAGE_SZ;
+        size_t rangeBitmapSizeBytes = (rangeNumPages + 7) / 8;
+        totalRequiredSizeBytes += rangeBitmapSizeBytes;
     }
+
+    totalRequiredSizeBytes = PAGE_RND_UP(totalRequiredSizeBytes);
+    memMapEntry *pmaBitvecEntry = NULL;
+    PhysicalMemoryAllocatorRange *pmaBitvecAllocationRange = NULL;
+    for (size_t i = 0; i < mmu->usableMemoryRangeCount; i++)
+    {
+        if (mmu->usableMemoryRanges[i].size >= totalRequiredSizeBytes)
+        {
+            pmaBitvecEntry = &mmu->usableMemoryRanges[i];
+            pmaBitvecAllocationRange = &s_physMemAllocator.allocationRanges[i];
+            break;
+        }
+    }
+
+    uint8_t *bitVecVirtAddrBasePtr = NULL; 
+    // Special handling is required for the memory range we choose to house the
+    // Free/Used bitvector
+    {
+        size_t pmaBitvecAllocationRangeSizeBytes = PAGE_RND_DWN(pmaBitvecEntry->size);
+        size_t pmaBitvecAllocationRangeNumPages = pmaBitvecAllocationRangeSizeBytes / PAGE_SZ;
+        size_t bitVecReservedNumBytes = PAGE_RND_UP(totalRequiredSizeBytes);
+        size_t bitVecReservedNumPages = bitVecReservedNumBytes / PAGE_SZ;
+
+        pmaBitvecAllocationRange->numAvailablePages = pmaBitvecAllocationRangeNumPages - bitVecReservedNumPages;
+        pmaBitvecAllocationRange->startAddress = pmaBitvecEntry->offset + bitVecReservedNumBytes;
+        pmaBitvecAllocationRange->endAddress = pmaBitvecEntry->offset + pmaBitvecAllocationRangeSizeBytes;
+        
+        uint8_t *bitVecVirtAddr = (uint8_t *)(pmaBitvecEntry->offset + mmu->hhdmOffset);
+        memset(bitVecVirtAddr, 0, bitVecReservedNumBytes);
+        bitVecVirtAddrBasePtr = bitVecVirtAddr;
+    }
+
+    uint8_t *bitVecVirtAddrIterator = bitVecVirtAddrBasePtr; 
+    for (size_t i = 0; i < mmu->usableMemoryRangeCount; i++)
+    {
+        PhysicalMemoryAllocatorRange *pmaAllocationRange = &s_physMemAllocator.allocationRanges[i];
+        if (pmaAllocationRange != pmaBitvecAllocationRange)
+        {
+            size_t numBytesInRange = PAGE_RND_DWN(mmu->usableMemoryRanges[i].size);
+            pmaAllocationRange->startAddress = mmu->usableMemoryRanges[i].offset;
+            pmaAllocationRange->endAddress = pmaAllocationRange->startAddress + numBytesInRange;
+            pmaAllocationRange->numAvailablePages = numBytesInRange / PAGE_SZ;
+        }
+        pmaAllocationRange->pageAllocationsBitVec = bitVecVirtAddrIterator;
+        pmaAllocationRange->pageAllocationsBitVecSize = (pmaAllocationRange->numAvailablePages + 7 / 8);
+        bitVecVirtAddrIterator += pmaAllocationRange->pageAllocationsBitVecSize;
+
+        // If the number of pages is not divisible by 8, we have extra pages in the allocator 
+        // structure which do not exist in physical memory. Set these as allocated as well
+        if (pmaAllocationRange->numAvailablePages % 8 != 0)
+        {
+            setBits(pmaAllocationRange->pageAllocationsBitVec,
+                pmaAllocationRange->numAvailablePages,
+                pmaAllocationRange->numAvailablePages % 8,
+                true);
+        }
+    }
+
+
 }
 
-PAGE *kalloc_physical_frame()
+PAGE *pAllocFrame()
 {
     uint32_t freePageBit = UINT32_MAX;
-    uint32_t numBytes = (s_physMemAllocator.numPages + 7) / 8;
-    for (int i = 0; i < numBytes; i += 1)
+    PhysicalMemoryAllocatorRange *availablePmaRange = NULL;
+    for (size_t i = 0; i < s_physMemAllocator.numAllocationRanges; i++)
     {
-        if (s_physMemAllocator.pageAllocations[i] == 0xff)
+        PhysicalMemoryAllocatorRange *candidatePmaRange = &s_physMemAllocator.allocationRanges[i];
+        if (candidatePmaRange->numAvailablePages == 0)
         {
             continue;
         }
-        uint32_t negatedByte = ~s_physMemAllocator.pageAllocations[i];
+
+        availablePmaRange = candidatePmaRange;
+        availablePmaRange->numAvailablePages--;
+        break;
+    }
+    if (availablePmaRange == NULL)
+    {
+        return NULL;
+    }
+
+    
+    for (int i = 0; i < availablePmaRange->pageAllocationsBitVecSize; i++)
+    {
+        if (availablePmaRange->pageAllocationsBitVec[i] == UINT8_MAX)
+        {
+            continue;
+        }
+        uint8_t negatedByte = ~availablePmaRange->pageAllocationsBitVec[i];
         int bitPosition = 0;
         for (;; bitPosition++, negatedByte >>= 1)
         {
@@ -281,30 +353,37 @@ PAGE *kalloc_physical_frame()
         freePageBit = i * 8 + bitPosition;
         break;
     }
-    if (freePageBit == UINT32_MAX)
-    {
-        return NULL;
-    }
-    setBit(s_physMemAllocator.pageAllocations, freePageBit, true);
-    return (PAGE *)((size_t)PHYS_MEM_START + freePageBit * PAGE_SZ);
+    setBit(availablePmaRange->pageAllocationsBitVec, freePageBit, true);
+    return (PAGE *)(availablePmaRange->startAddress + (freePageBit * PAGE_SZ));
 }
 
-void kfree_physical_frame(PAGE *pPage)
+void pFreeFrame(PAGE *pPage)
 {
     PAGE *pRoundedPage = (PAGE *)PAGE_RND_DWN(pPage);
     if (pRoundedPage != pPage)
     {
         printf("Page pointer is not aligned to a page boundary! Expected: %p, Given: %p\n", pRoundedPage, pPage);
     }
+    uintptr_t address = (uintptr_t)pRoundedPage;
 
-    uint64_t memoryOffset = ((size_t)pPage - (size_t)PHYS_MEM_START);
-    uint32_t pageNum = memoryOffset / PAGE_SZ;
-    setBit(s_physMemAllocator.pageAllocations, pageNum, false);
-}
+    PhysicalMemoryAllocatorRange *rangeToFree = NULL;
+    for (size_t i = 0; i < s_physMemAllocator.numAllocationRanges; i++)
+    {
+        PhysicalMemoryAllocatorRange *candidatePmaRange = &s_physMemAllocator.allocationRanges[i];
+        if (address < candidatePmaRange->startAddress)
+        {
+            continue;
+        }
+        rangeToFree = candidatePmaRange;
+        break;
+    }
+    if (address > rangeToFree->endAddress)
+    {
+        printf("Trying to free address which does not fit in any usable range!\n");
+    }
 
-void m_preparePmaForPaging()
-{
-    printf("DEBUG: Original: %p, new: %p, %p physmemstart \n", 
-    s_physMemAllocator.pageAllocations, _vaddr(s_physMemAllocator.pageAllocations), &_memory_start);
-    s_physMemAllocator.pageAllocations = _vaddr(s_physMemAllocator.pageAllocations);
+    size_t offsetInRange = (address - rangeToFree->startAddress);
+    uint32_t pageNum = offsetInRange / PAGE_SZ;
+    setBit(rangeToFree->pageAllocationsBitVec, pageNum, false);
+    rangeToFree->numAvailablePages++;
 }

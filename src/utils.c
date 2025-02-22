@@ -116,12 +116,12 @@ uint64_t hexStrToUint(char *str)
 
 void printMemLayout()
 {
-    printf("========== MEMORY LAYOUT ==========\n");
-    printf(".text:  \t%p - %p\n", &_text_start,     &_text_end);
-    printf(".rodata:\t%p - %p\n", &_rodata_start,   &_rodata_end);
-    printf(".data:  \t%p - %p\n", &_data_start,     &_data_end);
-    printf(".bss:   \t%p - %p\n", &_bss_start,      &_bss_end);
-    printf("k img:  \t%p - %p\n", &_memory_start,   &_kernel_image_end);
-    printf("memory: \t%p - %p\n", &_memory_start,   &_memory_end);
-    printf("========== MEMORY LAYOUT ==========\n");
+    // printf("========== MEMORY LAYOUT ==========\n");
+    // printf(".text:  \t%p - %p\n", &_text_start,     &_text_end);
+    // printf(".rodata:\t%p - %p\n", &_rodata_start,   &_rodata_end);
+    // printf(".data:  \t%p - %p\n", &_data_start,     &_data_end);
+    // printf(".bss:   \t%p - %p\n", &_bss_start,      &_bss_end);
+    // printf("k img:  \t%p - %p\n", &_memory_start,   &_kernel_image_end);
+    // printf("memory: \t%p - %p\n", &_memory_start,   &_memory_end);
+    // printf("========== MEMORY LAYOUT ==========\n");
 }

@@ -34,6 +34,7 @@
 #include <stdint.h>
 
 #include "printf.h"
+#include "sbi-ecall-interface.h"
 
 
 // define this globally (e.g. gcc -DPRINTF_INCLUDE_CONFIG_H ...) to include the
@@ -913,9 +914,8 @@ int fctprintf(void (*out)(char character, void* arg), void* arg, const char* for
   return ret;
 }
 
-#define UART_ADDRESS    0x10000000
+#define SBI_EXT_0_1_CONSOLE_PUTCHAR		0x1
 void _putchar(char character)
 {
-    volatile char *uart_ptr = (char *)(UART_ADDRESS);
-    *uart_ptr = character;
+  sbi_putchar(character);
 }

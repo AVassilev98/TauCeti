@@ -9,7 +9,6 @@ project(TauCeti
 
 include_directories(include)
 add_executable(TauCeti
-    src/entry.s
     src/trap.s
     src/entry.c
     src/utils.c
@@ -25,8 +24,7 @@ add_executable(TauCeti
 SET(CMAKE_EXPORT_COMPILE_COMMANDS TRUE CACHE INTERNAL "")
 SET(CMAKE_SHARED_LIBRARY_LINK_C_FLAGS "" CACHE INTERNAL "")
 
-add_definitions(-DPHYS_MEM_START=0x80000000)
-add_definitions(-DPAGE_OFFSET=0xFFFFFFC000000000)
+add_definitions(-DLIMINE_API_REVISION=2)
 
 target_compile_options(TauCeti PRIVATE 
     $<$<COMPILE_LANGUAGE:C>:-Wall -Werror -O0 -g -fno-pic -no-pie -fno-omit-frame-pointer -ggdb -gdwarf-2 -MD -mcmodel=medany -ffreestanding -fno-common -nostdlib -mno-relax>
@@ -37,16 +35,60 @@ target_link_options(TauCeti
 )
 set_target_properties(TauCeti PROPERTIES LINK_DEPENDS ${CMAKE_SOURCE_DIR}/src/kernel.lds)
 
+add_custom_target(TauCetiIso
+    ALL
+    COMMAND mkdir -p ${CMAKE_BINARY_DIR}/iso_root
+    COMMAND mkdir -p ${CMAKE_BINARY_DIR}/iso_root/boot
+    COMMAND mkdir -p ${CMAKE_BINARY_DIR}/iso_root/boot/limine
+    COMMAND cp -v ${CMAKE_BINARY_DIR}/TauCeti ${CMAKE_BINARY_DIR}/iso_root/boot
+    COMMAND cp -v ${CMAKE_SOURCE_DIR}/bootcfg/limine.conf ${CMAKE_BINARY_DIR}/iso_root/boot/limine/
+
+    COMMAND cp -v ${limine_SOURCE_DIR}/limine-uefi-cd.bin ${CMAKE_BINARY_DIR}/iso_root/boot/limine/
+
+    COMMAND mkdir -p ${CMAKE_BINARY_DIR}/iso_root/EFI/BOOT
+    COMMAND cp -v ${limine_SOURCE_DIR}/BOOTRISCV64.EFI iso_root/EFI/BOOT/
+
+    COMMAND xorriso -as mkisofs -R -r -J 
+            -hfsplus -apm-block-size 2048 
+            --efi-boot boot/limine/limine-uefi-cd.bin 
+            -efi-boot-part --efi-boot-image --protective-msdos-label 
+            iso_root -o TauCeti.iso
+
+    DEPENDS TauCeti
+)
+
+add_custom_command(
+    OUTPUT  ${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd
+    COMMAND mkdir -p ${CMAKE_BINARY_DIR}/ovmf
+    COMMAND curl -Lo ${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd https://github.com/osdev0/edk2-ovmf-nightly/releases/latest/download/ovmf-code-riscv64.fd
+    COMMAND dd if=/dev/zero of=${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd bs=1 count=0 seek=33554432 2>/dev/null;; 
+)
+
+SET(QEMU_CONFIG_FLAGS 
+        -machine virt,acpi=off
+        -cpu rv64 
+        -device ramfb 
+        -device qemu-xhci 
+        -device usb-kbd 
+        -device usb-mouse
+        -serial mon:stdio
+        -m 128M
+        CACHE INTERNAL "")
+
 add_custom_target(Boot
     COMMAND echo "Launching Qemu"
-    COMMAND ${QEMU_BINARY} -machine virt -cpu rv64 -device bochs-display -smp 1 -m 128M -serial mon:stdio -bios none
-        -kernel ${CMAKE_BINARY_DIR}/TauCeti
-    DEPENDS TauCeti qemu
+    COMMAND ${QEMU_BINARY} ${QEMU_CONFIG_FLAGS}
+        -drive if=pflash,unit=0,format=raw,file=${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd,readonly=on
+        -cdrom ${CMAKE_BINARY_DIR}/TauCeti.iso
+    DEPENDS TauCetiIso qemu
+    DEPENDS ${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd
 )
 
 add_custom_target(Debug
     COMMAND echo "Launching GDB Server"
-    COMMAND ${QEMU_BINARY} -s -S -machine virt -cpu rv64 -device bochs-display -smp 1 -m 128M -serial mon:stdio -bios none
-        -kernel ${CMAKE_BINARY_DIR}/TauCeti
-    DEPENDS TauCeti qemu
+    COMMAND ${QEMU_BINARY} -s -S ${QEMU_CONFIG_FLAGS}
+        -drive if=pflash,unit=0,format=raw,file=${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd,readonly=on
+        -cdrom ${CMAKE_BINARY_DIR}/TauCeti.iso
+    DEPENDS TauCetiIso qemu
+    DEPENDS ${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd
 )
