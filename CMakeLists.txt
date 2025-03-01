@@ -1,5 +1,16 @@
 cmake_minimum_required(VERSION 3.2)
 
+include(ExternalProject)
+set (EXTERNAL_PROJECT_INSTALL_DIR ${CMAKE_BINARY_DIR}/external/ CACHE INTERNAL "")
+
+ExternalProject_Add(
+    FCL
+    SOURCE_DIR ${CMAKE_SOURCE_DIR}/FCL/
+    CMAKE_ARGS -DCMAKE_INSTALL_PREFIX=${EXTERNAL_PROJECT_INSTALL_DIR}/FCL
+    BUILD_ALWAYS TRUE
+    TEST_BEFORE_INSTALL TRUE
+)
+
 include(ProcessorCount)
 ProcessorCount(NUM_PROCS)
 
@@ -21,6 +32,12 @@ add_executable(TauCeti
     src/printf.c
     src/cpuinfo.c
 )
+
+target_include_directories(TauCeti
+    PRIVATE ${CMAKE_BINARY_DIR}/external/FCL/include
+    PRIVATE ${CMAKE_BINARY_DIR}/external/limine/include
+)
+
 SET(CMAKE_EXPORT_COMPILE_COMMANDS TRUE CACHE INTERNAL "")
 SET(CMAKE_SHARED_LIBRARY_LINK_C_FLAGS "" CACHE INTERNAL "")
 
