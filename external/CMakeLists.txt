@@ -42,7 +42,7 @@ ExternalProject_Add(limine
     CONFIGURE_COMMAND ""
     BUILD_COMMAND     make
     UPDATE_COMMAND    "" # Don't update each build
-    INSTALL_COMMAND   ""
+    INSTALL_COMMAND   make install PREFIX=${EXTERNAL_PROJECT_INSTALL_DIR}/limine
     TEST_COMMAND      ""
     )
 set(limine_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/limine_pkg CACHE INTERNAL "")
@@ -53,7 +53,7 @@ set(CMAKE_C_COMPILER_WORKS 1 CACHE INTERNAL "")
 set(CMAKE_CXX_COMPILER_WORKS 1 CACHE INTERNAL "")
 
 set(CMAKE_SYSTEM_NAME Generic)
-set(CMAKE_C_COMPILER    ${riscv-gnu-toolchain_SOURCE_DIR}/bin/riscv64-unknown-elf-gcc CACHE FILEPATH "RISC-V C Compiler")
-set(CMAKE_CXX_COMPILER  ${riscv-gnu-toolchain_SOURCE_DIR}/bin/riscv64-unknown-elf-g++ CACHE FILEPATH "RISC-V C++ Compiler")
-set(CMAKE_ASM_COMPILER  ${riscv-gnu-toolchain_SOURCE_DIR}/bin/riscv64-unknown-elf-as CACHE FILEPATH "RISC-V Assembler")
-set(CMAKE_LINKER        ${riscv-gnu-toolchain_SOURCE_DIR}/bin/riscv64-unknown-elf-ld CACHE FILEPATH "RISC-V Linker")
+set(CMAKE_C_COMPILER    ${riscv-gnu-toolchain_SOURCE_DIR}/bin/riscv64-unknown-elf-gcc CACHE FILEPATH "RISC-V C Compiler" FORCE)
+set(CMAKE_CXX_COMPILER  ${riscv-gnu-toolchain_SOURCE_DIR}/bin/riscv64-unknown-elf-g++ CACHE FILEPATH "RISC-V C++ Compiler" FORCE)
+set(CMAKE_ASM_COMPILER  ${riscv-gnu-toolchain_SOURCE_DIR}/bin/riscv64-unknown-elf-as CACHE FILEPATH "RISC-V Assembler" FORCE)
+set(CMAKE_LINKER        ${riscv-gnu-toolchain_SOURCE_DIR}/bin/riscv64-unknown-elf-ld CACHE FILEPATH "RISC-V Linker" FORCE)
