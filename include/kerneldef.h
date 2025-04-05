@@ -1,13 +1,4 @@
 #pragma once
-#include "stdint.h"
-
-#ifdef __ASSEMBLER__
-#define V2P(a) ((a) - KERNEL_VIRT_BASE_OFFSET)
-#define P2V(a) ((a) + KERNEL_VIRT_BASE_OFFSET)
-#else
-#include <stdint.h>
-#define V2P(a) ((uintptr_t)(a) & ~KERNEL_VIRT_BASE_OFFSET)
-#define P2V(a) ((uintptr_t)(a) | KERNEL_VIRT_BASE_OFFSET)
 
 #define KB 1024
 #define MB (1024 * 1024)
@@ -18,28 +9,11 @@
 #define PAGE_SZ         (4 * KB)
 #define UART_ADDRESS    0x10000000
 
+#define KERNEL_ADDRESS_SPACE_START_OFFSET (3 * GB)
 #define VIRT_ALLOC_MEM_START_OFFSET ((896 * MB))
 #define VIRT_ALLOC_MEM_END_OFFSET (VIRT_ALLOC_MEM_START_OFFSET + (64 * MB))
 #define PERM_MAPPINGS_MEM_START_OFFSET (VIRT_ALLOC_MEM_END_OFFSET)
-#define PERM_MAPPINGS_MEM_END_OFFSET (PERM_MAPPINGS_MEM_START_OFFSET + (64 * MB))
-
-typedef struct PAGE
-{
-    uint8_t data[PAGE_SZ];
-} PAGE;
-
-// Locations of various sections provided by linker script
-extern uint64_t _text_start;
-extern uint64_t _text_end;
-extern uint64_t _rodata_start;
-extern uint64_t _rodata_end;
-extern uint64_t _data_start;
-extern uint64_t _data_end;
-extern uint64_t _bss_start;
-extern uint64_t _bss_end;
-extern uint64_t _kernel_image_end;
-extern uint64_t _memory_start;
-extern uint64_t _memory_end;
-#endif
-
-#define SYMBOL_ADDR(symbol) ((uint64_t)&symbol)
+#define PERM_MAPPINGS_MEM_END_OFFSET (PERM_MAPPINGS_MEM_START_OFFSET + (63 * MB))
+#define TRAP_FRAME_ADDRESS (VIRT_ALLOC_MEM_START_OFFSET - PAGE_SZ + 1*GB)
+#define KERNEL_STACK_ADDRESS_HI (TRAP_FRAME_ADDRESS)
+#define KERNEL_STACK_ADDRESS_LO (TRAP_FRAME_ADDRESS - PROCESS_DEFAULT_STACK_SIZE)

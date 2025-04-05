@@ -1,0 +1,6 @@
+#pragma once
+#include "process.h"
+
+void schedule();
+void initScheduler();
+void schedulerAddProcess(ProcessInfo *process);

@@ -4,8 +4,7 @@
 #include "riscv.h"
 #include "regutils.h"
 #include "stdbool.h"
-#include "utils.h"
-#include "printf.h"
+#include "scheduler.h"
 
 static const char *interrupt_translation_table[] = 
 {
@@ -41,7 +40,7 @@ static void _handleTimerInterrupt()
     uint64_t secondsElapsed = time / cpuInfo->timebase;
 
     printf("%llu seconds elapsed since boot\n", secondsElapsed);
-    SET_CSR_REG(SUPERVISOR_TIME_COMPARE, time + cpuInfo->timebase);
+    SET_CSR_REG(SUPERVISOR_TIME_COMPARE, time + cpuInfo->timebase / 10);
 
     uint64_t sip_val = 0;
     GET_CSR_REG(SUPERVISOR_INTERRUPT_PENDING, sip_val);
@@ -82,6 +81,8 @@ void handle_exception()
             default:
                 printf("Unrecognized Interrupt!\n");
         }
+
+        schedule();
     }
     else
     {

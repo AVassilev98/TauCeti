@@ -8,6 +8,7 @@
 #include "printf.h"
 #include "regutils.h"
 #include "mmu.h"
+#include "FCL_memory.h"
 
 #define USED_BLOCK_MAGIC_VAL 0xfedcba91
 
@@ -83,17 +84,13 @@ void *vmalloc(size_t bytes)
     VirtMemoryAllocation *allocation = NULL;
     if (freeMemBlock == &freeTailSentinel)
     {
-        PAGE_TABLE_ENTRY_SV39 pte = 0;
-        FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _VALID, _YES);
-        FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _READ, _YES);
-        FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _WRITE, _YES);
-        FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _EXECUTE, _NO);
-        FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _GLOBAL, _YES);
-        FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _USER, _NO);
-        FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _ACCESSED, _YES);
-        FIELD_SET_C(pte, PAGE_TABLE_ENTRY_SV39, _DIRTY, _YES);
+        PageSettings pageSettings = {
+            .read = true,
+            .write = true,
+            .global = true
+        };
 
-        pagesMapToAnyPagingOff(freeTailSentinel.startAddr, PAGE_RND_UP(allocationSize), pte, get_kernel_pagemap());
+        pagesMapToAnyPagingOff(freeTailSentinel.startAddr, PAGE_RND_UP(allocationSize), pageSettings, getKernelPageTable());
         VirtMemoryAllocation *mappedBlock = (VirtMemoryAllocation *)freeTailSentinel.startAddr;
         
         mappedBlock->size = PAGE_RND_UP(allocationSize);
@@ -386,4 +383,36 @@ void pFreeFrame(PAGE *pPage)
     uint32_t pageNum = offsetInRange / PAGE_SZ;
     setBit(rangeToFree->pageAllocationsBitVec, pageNum, false);
     rangeToFree->numAvailablePages++;
+}
+
+static void *genericKernelMalloc(void *context, size_t size)
+{
+    return vmalloc(size);
+}
+
+static void genericKernelFree(void *context, void *ptr)
+{
+    vfree(ptr);
+}
+
+static void *genericKernelRealloc(void *context, void *ptr, size_t newSize)
+{
+    void *newPtr = vmalloc(newSize);
+    VirtMemoryAllocation *header = (VirtMemoryAllocation *)(ptr - sizeof(VirtMemoryAllocation));
+    FCL_memcpy(newPtr, ptr, header->size);
+    vfree(ptr);
+    return newPtr;
+}
+
+static FCL_Allocator s_genericKernelAllocator = (FCL_Allocator){
+    .context = NULL,
+    .FCL_allocator_malloc = genericKernelMalloc,
+    .FCL_allocator_free = genericKernelFree,
+    .FCL_allocator_realloc = genericKernelRealloc,
+};
+
+
+FCL_Allocator *getGenericKernelAllocator()
+{
+    return &s_genericKernelAllocator;
 }

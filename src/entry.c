@@ -13,6 +13,9 @@
 #include "pci.h"
 #include "printf.h"
 #include "limine.h"
+#include "process.h"
+#include "mmu.h"
+#include "scheduler.h"
 
 const volatile uint64_t smth = 3;
 uint8_t kernelStacks[NUM_CORES][KERN_STACK_SZ];
@@ -40,11 +43,12 @@ static volatile LIMINE_REQUESTS_START_MARKER;
 __attribute__((used, section(".limine_requests_end")))
 static volatile LIMINE_REQUESTS_END_MARKER;
 
+extern void user_save(void);
 void setupSupervisorExceptions()
 {
     uint64_t stvec_val = 0;
     FIELD_SET_C(stvec_val, SUPERVISOR_TRAP_VECTOR, _MODE, _DIRECT);
-    FIELD_SET_V(stvec_val, SUPERVISOR_TRAP_VECTOR, _BASE, ((uint64_t)_trap) >> 2);
+    FIELD_SET_V(stvec_val, SUPERVISOR_TRAP_VECTOR, _BASE, ((uint64_t)user_save) >> 2);
     SET_CSR_REG(SUPERVISOR_TRAP_VECTOR, stvec_val);    
 }
 
@@ -89,6 +93,11 @@ void disableInterrupts()
     SET_CSR_REG(SUPERVISOR_STATUS, supervisorStatus);
 }
 
+void initkernelProcess(ProcessInfo *kernelProcess)
+{
+    kernelProcess->pid = 0;
+}
+
 // Jump here from entry.S
  __attribute__((__aligned__(4))) void main()
 {
@@ -96,7 +105,7 @@ void disableInterrupts()
     setupSupervisorExceptions();
     initializeMMU();
     initPhysicalMemoryAllocator();
-    initAllocator();
+    initAllocator(); 
 
     uint32_t xRes = 0;
     uint32_t yRes = 0;
@@ -116,8 +125,19 @@ void disableInterrupts()
     yRes = framebuffer_request.response->framebuffers[0]->height;
     framebuffer = framebuffer_request.response->framebuffers[0]->address;
 
-    enableInterrupts();
+    ProcessInfo kernelProcess = {};
+    initkernelProcess(&kernelProcess);
 
+    enableInterrupts();
+    ProcessMemRangeInfo processMemoryRanges1 = {};
+    ProcessMemRangeInfo processMemoryRanges2 = {};
+    ProcessInfo *p1 = createProcess(&processMemoryRanges1);
+    ProcessInfo *p2 = createProcess(&processMemoryRanges2);
+
+    initScheduler();
+    schedulerAddProcess(p1);
+    schedulerAddProcess(p2);
+    schedule();
 
     const uint32_t colors[] = {0x00ff0000, 0x0000ff00, 0x000000ff, 0x00ffff00, 0x00ff00ff};
     uint32_t colorIdx = 0;

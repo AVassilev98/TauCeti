@@ -1,6 +1,5 @@
 #include "devicetree.h"
 #include "utils.h"
-#include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include "stdarg.h"

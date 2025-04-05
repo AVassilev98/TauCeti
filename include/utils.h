@@ -4,6 +4,8 @@
 #include "stddef.h"
 #include "stdarg.h"
 #include "stdbool.h"
+#include "regutils.h"
+#include "printf.h"
 
 #define PAGE_RND_UP(addr) ((((uint64_t)addr + PAGE_SZ - 1) / PAGE_SZ) * PAGE_SZ) 
 #define PAGE_RND_DWN(addr) ((((uint64_t)addr) / PAGE_SZ) * PAGE_SZ)
@@ -23,6 +25,16 @@
         return ret;                             \
     }                                           \
 }
+
+#define ASSERT(cond, errorCode) do {                                    \
+    if (!(cond))                                                        \
+    {                                                                   \
+        printf("%s:%d - %s: Condition %s failed with error code %x\n",  \
+            __FILE__, __LINE__, __func__, STRINGIFY(cond), errorCode);  \
+        asm volatile("wfi");                                            \
+    }                                                                   \
+} while(0);
+#define FCL_USER_DEFINED_ASSERT ASSERT
 
 #define ROUND_UP(num, alignment) (((num + alignment - 1) / alignment) * alignment)
 

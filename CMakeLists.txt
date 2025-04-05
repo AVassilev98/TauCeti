@@ -20,7 +20,8 @@ project(TauCeti
 
 include_directories(include)
 add_executable(TauCeti
-    src/trap.s
+    src/trap.S
+    src/trampoline.S
     src/entry.c
     src/utils.c
     src/kalloc.c
@@ -31,6 +32,8 @@ add_executable(TauCeti
     src/bochs-display.c
     src/printf.c
     src/cpuinfo.c
+    src/scheduler.c
+    src/process.c
 )
 
 target_include_directories(TauCeti

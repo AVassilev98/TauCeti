@@ -15,7 +15,7 @@ typedef enum
     FCL_ERROR_MAX,
 } FCL_Error;
 
-static const char *FCL_ErrorToStringArray[FCL_ERROR_MAX] = {
+[[maybe_unused]] static const char *FCL_ErrorToStringArray[FCL_ERROR_MAX] = {
     [FCL_OK]                        = "FCL_OK",
     [FCL_ERROR_OUT_OF_BOUNDS]       = "FCL_ERROR_OUT_OF_BOUNDS",
     [FCL_ERROR_NULLPTR]             = "FCL_ERROR_NULLPTR",
