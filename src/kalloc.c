@@ -385,6 +385,127 @@ void pFreeFrame(PAGE *pPage)
     rangeToFree->numAvailablePages++;
 }
 
+TCStatus pFreeMemDescriptor(MemoryDescriptor *memdesc)
+{
+    CHECK_OR_RETURN_VAL(memdesc->virtualAddr != 0, STATUS_INVALID_ARG, "Memory descriptor has null virtual address\n");
+    CHECK_OR_RETURN_VAL(memdesc->physicalAddr != 0, STATUS_INVALID_ARG, "Memory descriptor has null physical address\n");
+    CHECK_OR_RETURN_VAL(memdesc->size != 0, STATUS_INVALID_ARG, "Memory descriptor has non 0 size\n");
+    CHECK_OR_RETURN_VAL((memdesc->physicalAddr % PAGE_SZ) == 0, STATUS_INVALID_ARG, "Memory descriptor has non page-aligned physical address\n");
+
+    size_t numRequiredPages = PAGE_RND_UP(memdesc->size) / PAGE_SZ;
+
+    PAGE *pRoundedPage = (PAGE *)PAGE_RND_DWN(memdesc->physicalAddr);
+    uintptr_t address = (uintptr_t)pRoundedPage;
+
+    PhysicalMemoryAllocatorRange *rangeToFree = NULL;
+    for (size_t i = 0; i < s_physMemAllocator.numAllocationRanges; i++)
+    {
+        PhysicalMemoryAllocatorRange *candidatePmaRange = &s_physMemAllocator.allocationRanges[i];
+        if (address < candidatePmaRange->startAddress)
+        {
+            continue;
+        }
+        rangeToFree = candidatePmaRange;
+        break;
+    }
+    CHECK_OR_RETURN_VAL(rangeToFree != NULL, STATUS_INVALID_ARG, "No matching physical memory range found for memory descriptor\n");
+    CHECK_OR_RETURN_VAL(address + (numRequiredPages * PAGE_SZ) <= rangeToFree->endAddress, STATUS_INVALID_ARG, 
+        "Memory descriptor does not fit in any physical memory range\n");
+
+    size_t offsetInRange = (address - rangeToFree->startAddress);
+    uint32_t pageNum = offsetInRange / PAGE_SZ;
+    for (int i = 0; i < numRequiredPages; i++)
+    {
+        setBit(rangeToFree->pageAllocationsBitVec, pageNum + i, false);
+    }
+    rangeToFree->numAvailablePages += numRequiredPages;
+
+    memdesc->virtualAddr = 0;
+    memdesc->physicalAddr = 0;
+
+    return STATUS_OK;
+}
+
+TCStatus pAllocMemDescriptor(MemoryDescriptor *memdesc)
+{
+    CHECK_OR_RETURN_VAL(memdesc->size > 0, STATUS_INVALID_ARG, "Cannot allocate a memory descriptor of size 0!\n");
+    CHECK_OR_RETURN_VAL((memdesc->alignment % PAGE_SZ) == 0, STATUS_INVALID_ARG, "Cannot have alignment which is not a multiple of page size!\n");
+
+    size_t numRequiredPages = PAGE_RND_UP(memdesc->size) / PAGE_SZ;
+    size_t pageAlignment = memdesc->alignment / PAGE_SZ;
+
+    uint32_t freeRangeStartBit = UINT32_MAX;
+    PhysicalMemoryAllocatorRange *availablePmaRange = NULL;
+    for (size_t i = 0; i < s_physMemAllocator.numAllocationRanges; i++)
+    {
+        PhysicalMemoryAllocatorRange *candidatePmaRange = &s_physMemAllocator.allocationRanges[i];
+        if (candidatePmaRange->numAvailablePages < numRequiredPages)
+        {
+            continue;
+        }
+
+        availablePmaRange = candidatePmaRange;
+        size_t numRemainingPages = candidatePmaRange->numAvailablePages;
+        size_t numContiguousPages = 0;
+        for (size_t j = 0; j < availablePmaRange->pageAllocationsBitVecSize; j++)
+        {
+            if (availablePmaRange->pageAllocationsBitVec[j] == UINT8_MAX)
+            {
+                continue;
+            }
+            uint8_t negatedByte = ~availablePmaRange->pageAllocationsBitVec[j];
+            int bitPosition = 0;
+            for (;; bitPosition++, negatedByte >>= 1)
+            {   
+                if (   (numContiguousPages == 0)
+                    && (negatedByte & 0x1)
+                    && ((j * 8 + bitPosition) % pageAlignment))
+                {
+                    numRemainingPages--;
+                    if (numRemainingPages < numRequiredPages)
+                    {
+                        goto innerLoopExit;
+                    }
+                }
+                else if (negatedByte & 0x1)
+                {
+                    numContiguousPages++;
+                    if (numContiguousPages == numRequiredPages)
+                    {
+                        freeRangeStartBit = (j * 8 + bitPosition) - numContiguousPages;
+                        goto loopExit;
+                    }
+                }
+                else
+                {
+                    numRemainingPages -= numContiguousPages;
+                    numContiguousPages = 0;
+                    if (numRemainingPages < numRequiredPages)
+                    {
+                        goto innerLoopExit;
+                    }
+                }
+            }
+        innerLoopExit:
+            continue;
+        }
+    }
+loopExit:
+    CHECK_OR_RETURN_VAL(availablePmaRange != NULL, STATUS_BAD_ALLOC, "memory descriptor does not fit within any physical memory range\n");
+    CHECK_OR_RETURN_VAL(freeRangeStartBit != UINT32_MAX, STATUS_BAD_ALLOC, "No inner memory range found which can fit the memory descriptor\n");
+
+    availablePmaRange->numAvailablePages -= numRequiredPages;
+    for (size_t i = 0; i < numRequiredPages; i++)
+    {
+        setBit(availablePmaRange->pageAllocationsBitVec, freeRangeStartBit + i, true);
+    }
+
+    memdesc->physicalAddr = availablePmaRange->startAddress + (freeRangeStartBit * PAGE_SZ);
+    memdesc->virtualAddr = memdesc->physicalAddr + getMMU()->hhdmOffset;
+
+    return STATUS_OK;
+}
+
 static void *genericKernelMalloc(void *context, size_t size)
 {
     return vmalloc(size);
