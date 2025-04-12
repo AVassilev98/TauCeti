@@ -472,7 +472,7 @@ TCStatus pAllocMemDescriptor(MemoryDescriptor *memdesc)
                     numContiguousPages++;
                     if (numContiguousPages == numRequiredPages)
                     {
-                        freeRangeStartBit = (j * 8 + bitPosition) - numContiguousPages;
+                        freeRangeStartBit = (j * 8 + bitPosition) - numContiguousPages + 1;
                         goto loopExit;
                     }
                 }
