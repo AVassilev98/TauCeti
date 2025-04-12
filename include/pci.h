@@ -2,6 +2,8 @@
 
 #include "devicetree.h"
 #include "stdbool.h"
+#include "stddef.h"
+#include "utils.h"
 
 #define PCI_REGION_ADDR_CONFIG
 #define PCI_REGION_ADDR_CONFIG_REGISTER_NUMBER                      7:0
@@ -26,10 +28,48 @@ typedef enum PCIRegionSpace
     PCI_REGION_MEM_64 = PCI_REGION_ADDR_CONFIG_SPACE_MEM_64,
 } PCIRegionSpace;
 
+typedef enum PCICapabilityID : uint8_t
+{
+    PCI_CAPABILITY_ID_NULL                            = 0x00,
+    PCI_CAPABILITY_ID_POWER_MANAGEMENT_IFACE          = 0x01,
+    PCI_CAPABILITY_ID_AGP                             = 0x02,
+    PCI_CAPABILITY_ID_VPD                             = 0x03,
+    PCI_CAPABILITY_ID_SLOT_ID                         = 0x04,
+    PCI_CAPABILITY_ID_MSI                             = 0x05,
+    PCI_CAPABILITY_ID_COMPACT_HOT_SWAP                = 0x06,
+    PCI_CAPABILITY_ID_PCIX                            = 0x07,
+    PCI_CAPABILITY_ID_HYPERTRANSPORT                  = 0x08,
+    PCI_CAPABILITY_ID_VENDOR_SPECIFIC                 = 0x09,
+    PCI_CAPABILITY_ID_DEBUG_PORT                      = 0x0A,
+    PCI_CAPABILITY_ID_CPCI_CRC                        = 0x0B,
+    PCI_CAPABILITY_ID_PCI_HOT_PLUG                    = 0x0C,
+    PCI_CAPABILITY_ID_BRIDGE_SUBSYSTEM_VENDOR_ID      = 0x0D,
+    PCI_CAPABILITY_ID_AGP_8X                          = 0x0E,
+    PCI_CAPABILITY_ID_SECURE_DEVICE                   = 0x0F,
+    PCI_CAPABILITY_ID_PCI_EXPRESS                     = 0x10,
+    PCI_CAPABILITY_ID_MSI_X                           = 0x11,
+    PCI_CAPABILITY_ID_SATA_CONFIG                     = 0x12,
+    PCI_CAPABILITY_ID_ADVANCED_FEATURES               = 0x13,
+    PCI_CAPABILITY_ID_ENHANCED_ALLOCATION             = 0x14,
+    PCI_CAPABILITY_ID_FLATTENING_PORTAL_BRIDGE        = 0x15,
+
+    // Reserved for future use: 0x16–0x7F
+    // Vendor-specific: 0x80–0xFF
+} PCICapabilityID;
+
+typedef struct PCICapabilityNode
+{
+    PCICapabilityID capabilityID;
+    uint8_t next;
+    uint8_t capabilityLen;
+    uint8_t data[];
+} PCICapabilityNode;
+
 typedef struct PCIConfig {
     uint16_t vendorID;
     uint16_t deviceID;
     uint16_t command;
+    uint16_t status;
     uint8_t revID;
     uint8_t progIF;
     uint8_t subclass;
@@ -46,7 +86,9 @@ typedef struct PCIConfig {
     uint32_t bar5;
     uint32_t cardbusCisPtr;
     uint16_t subsystemVendorID;
-    uint16_t subsystermID;
+    uint16_t subsystemID;
+    uint32_t expansionRomBase;
+    uint8_t  capabilitiesPointer;   
 } PCIConfig;
 
 typedef struct PCIRegionConfig
@@ -107,7 +149,18 @@ typedef struct PCIController
     PCIDevice pciDevices[MAX_PCI_REGIONS];
 } PCIController;
 
-void pciControllerConfigure(PCIController *pciController, DeviceTree *deviceTree);
+PCIController *pciControllerGet();
+void pciControllerInitialize(PCIController *pciController, DeviceTree *deviceTree);
 volatile PCIConfig *pciControllerGetDeviceHeader(PCIController *pciController, uint32_t bus, uint32_t device, uint32_t function);
-PCIDevice *pciControllerFindDevice(PCIController *pciController, uint32_t vendorId, uint32_t deviceId);
+TCStatus pciControllerFindDevice(PCIController *pciController, uint32_t vendorId, uint32_t deviceId, PCIDevice **deviceArray, size_t *deviceCount);
 void *pciControllerAllocMemory(PCIController *pciController, PCIRegionSpace memoryType, uint64_t size, uint64_t alignment);
+TCStatus pciControllerDeviceMapBar(PCIController *pciController, PCIDevice *device, uint32_t barIdx);
+
+typedef struct PCIDeviceCapIterator PCIDeviceCapIterator;
+
+PCIDeviceCapIterator *pciDeviceGetCapabilityDataIterator(PCIDevice *device);
+void *pciDeviceReadBarOffset(PCIDevice *device, uint8_t barIdx, size_t offset);
+
+PCICapabilityNode *pciDeviceCapIteratorGetData(PCIDeviceCapIterator *it);
+PCIDeviceCapIterator *pciDeviceCapIteratorNext(PCIDevice *device, PCIDeviceCapIterator *it);
+bool pciDeviceCapIteratorEnd(PCIDeviceCapIterator *it);

@@ -25,42 +25,18 @@ uint16_t bochs_read_register(void* bar0_base, uint32_t offset) {
     return val;
 }
 
-static void bochsDisplayMapBar(BochsDisplay *display, PCIController *pciController, uint32_t barIdx)
-{
-    BarInfo *info = &display->device->barInfos[barIdx];
-    CHECK_OR_RETURN(info->address == 0, "Bar %d is already mapped to %p\n", barIdx, info->address);
-    CHECK_OR_RETURN(info->size != 0, "Bar %d has 0 size, no need to map\n", barIdx);
-
-    PCIRegionSpace pciMemType;
-    switch(info->memtype)
-    {
-        case BAR_MEM_TYPE_32:
-            pciMemType = PCI_REGION_MEM_32;
-            break;
-        case BAR_MEM_TYPE_64:
-            pciMemType = PCI_REGION_MEM_64;
-            break;
-    }
-
-    void *addr = pciControllerAllocMemory(pciController, pciMemType, info->size, info->size);
-    volatile uint32_t *bar = &display->device->pciConfig->bar0 + barIdx;
-
-    info->address = (uint64_t)addr;
-    info->virtualAddress = (uint64_t)mapDmaDevice((void *)info->address, info->size);
-    uint32_t lowerHalfAddr = info->address & 0xFFFFFFFF;
-    uint32_t upperHalfAddr = info->address >> 32;
-
-    *bar = lowerHalfAddr;
-    if (info->memtype == BAR_MEM_TYPE_64)
-    {
-        *(bar + 1) = upperHalfAddr;
-    }
-
-}
-
 bool bochsDisplayTryCreate(BochsDisplay *display, PCIController *pciController)
 {
-    PCIDevice *device = pciControllerFindDevice(pciController, BOCHS_DISPLAY_VENDOR_ID, BOCHS_DISPLAY_DEVICE_ID);
+    PCIDevice *device = NULL;
+    size_t deviceCount = 0;
+
+    TCStatus status = pciControllerFindDevice(pciController, BOCHS_DISPLAY_VENDOR_ID, BOCHS_DISPLAY_DEVICE_ID, NULL, &deviceCount);
+    CHECK_OR_RETURN_VAL(status == STATUS_OK, false, "pciControllerFindDevice Failed\n");
+    CHECK_OR_RETURN_VAL(deviceCount != 0, false, "No Bochs-display found!\n");
+    CHECK_OR_RETURN_VAL(deviceCount == 1, false, "More than 1 device found! Does not support multiple displays\n");
+
+    status = pciControllerFindDevice(pciController, BOCHS_DISPLAY_VENDOR_ID, BOCHS_DISPLAY_DEVICE_ID, &device, &deviceCount);
+    CHECK_OR_RETURN_VAL(status == STATUS_OK, false, "pciControllerFindDevice Failed\n");
     CHECK_OR_RETURN_VAL(device != NULL, false, "Could not find any bochs-display devices\n");
 
     display->xRes = 0;
@@ -70,10 +46,9 @@ bool bochsDisplayTryCreate(BochsDisplay *display, PCIController *pciController)
 
     for (uint32_t i = 0; i < MAX_PCI_BAR_COUNT; i++)
     {
-        bochsDisplayMapBar(display, pciController, i);
+        pciControllerDeviceMapBar(pciController, display->device, i);
     }
 
-    display->device->pciConfig->command |= 0x2;
     return true;
 }
 

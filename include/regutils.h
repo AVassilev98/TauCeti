@@ -26,3 +26,4 @@
         :                                       \
         : "r"(value))
 
+#define MEMBAR() asm volatile("fence w, w")

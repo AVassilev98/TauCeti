@@ -18,6 +18,7 @@ ExternalProject_Add(qemu
     TEST_COMMAND      ""
     )
 set(QEMU_BINARY ${CMAKE_CURRENT_BINARY_DIR}/qemu/qemu-system-riscv64 CACHE INTERNAL "")
+set(QEMU_IMG ${CMAKE_CURRENT_BINARY_DIR}/qemu/qemu-img CACHE INTERNAL "")
 
 FetchContent_Populate(
     riscv-gnu-toolchain

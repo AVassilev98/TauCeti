@@ -16,6 +16,7 @@
 #include "process.h"
 #include "mmu.h"
 #include "scheduler.h"
+#include "virtio.h"
 
 const volatile uint64_t smth = 3;
 uint8_t kernelStacks[NUM_CORES][KERN_STACK_SZ];
@@ -119,25 +120,35 @@ void initkernelProcess(ProcessInfo *kernelProcess)
     CPUInfo *cpuInfo = tryCreateCpuInfo(&deviceTree);
     setupTimerInterrupts(cpuInfo->timebase);
 
-    PCIController controller;
-    pciControllerConfigure(&controller, &deviceTree);
-    xRes = framebuffer_request.response->framebuffers[0]->width;
-    yRes = framebuffer_request.response->framebuffers[0]->height;
-    framebuffer = framebuffer_request.response->framebuffers[0]->address;
+    pciControllerInitialize(pciControllerGet(), &deviceTree);
 
-    ProcessInfo kernelProcess = {};
-    initkernelProcess(&kernelProcess);
+    BochsDisplay display = {};
+    bochsDisplayTryCreate(&display, pciControllerGet());
+    xRes = 2560;//framebuffer_request.response->framebuffers[0]->width;
+    yRes = 1600;//framebuffer_request.response->framebuffers[0]->height;
+    bochsDisplayConfigure(&display, 
+        xRes,
+        yRes,
+        32);
 
-    enableInterrupts();
-    ProcessMemRangeInfo processMemoryRanges1 = {};
-    ProcessMemRangeInfo processMemoryRanges2 = {};
-    ProcessInfo *p1 = createProcess(&processMemoryRanges1);
-    ProcessInfo *p2 = createProcess(&processMemoryRanges2);
+    framebuffer = (volatile uint32_t *)bochsDisplayGetFramebuffer(&display);
 
-    initScheduler();
-    schedulerAddProcess(p1);
-    schedulerAddProcess(p2);
-    schedule();
+    VirtIODeviceList deviceList = {};
+    initializeVirtIODevices(&deviceList, pciControllerGet());
+
+    // ProcessInfo kernelProcess = {};
+    // initkernelProcess(&kernelProcess);
+
+    // enableInterrupts();
+    // ProcessMemRangeInfo processMemoryRanges1 = {};
+    // ProcessMemRangeInfo processMemoryRanges2 = {};
+    // ProcessInfo *p1 = createProcess(&processMemoryRanges1);
+    // ProcessInfo *p2 = createProcess(&processMemoryRanges2);
+
+    // initScheduler();
+    // schedulerAddProcess(p1);
+    // schedulerAddProcess(p2);
+    // schedule();
 
     const uint32_t colors[] = {0x00ff0000, 0x0000ff00, 0x000000ff, 0x00ffff00, 0x00ff00ff};
     uint32_t colorIdx = 0;

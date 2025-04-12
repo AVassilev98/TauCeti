@@ -30,17 +30,6 @@ TCStatus pagesMapToAnyPagingOff(VIRTUAL_ADDRESS_SV39 virt_addr, size_t numBytes,
     return pagesMapToAddrPagingOff(virt_addr, numBytes, 0, pageSettings, page_table);
 }
 MMU s_MMU;
-void setPageTable(PageTable *pageTable)
-{
-    uint64_t satpVal = 0;
-    FIELD_SET_C(satpVal, SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, _MODE, _SV39);
-    FIELD_SET_V(satpVal, SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, _ASID, 0);
-    FIELD_SET_V(satpVal, SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, _PPN, ((uint64_t)pageTable - s_MMU.hhdmOffset) >> 12);
-
-    asm volatile("sfence.vma zero, zero");
-    SET_CSR_REG(SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, satpVal);
-    asm volatile("sfence.vma zero, zero");
-}
 
 TCStatus pagesMapToAddrPagingOff(VIRTUAL_ADDRESS_SV39 virt_addr, size_t numBytes, PHYSICAL_ADDRESS_SV39 phys_addr, PageSettings pageSettings, PageTable *page_table)
 {
@@ -230,8 +219,8 @@ static volatile struct limine_paging_mode_request paging_mode_request = {
     .revision = 0,
     .response = NULL,
     .mode = LIMINE_PAGING_MODE_RISCV_SV39,
-    .min_mode = LIMINE_PAGING_MODE_RISCV_SV39,
     .max_mode = LIMINE_PAGING_MODE_RISCV_SV39,
+    .min_mode = LIMINE_PAGING_MODE_RISCV_SV39,
 };
 
 void createDirectMappedPageTable(uintptr_t hhdmAddress, PageTable *kernelPageTable)
@@ -373,13 +362,7 @@ TCStatus swapPageTable(PageTable *newPageTable)
     FIELD_SET_C(satpVal, SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, _MODE, _SV39);
     FIELD_SET_V(satpVal, SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, _PPN, physAddr >> 12);
 
-    // dumpPageTable(&s_MMU, newPageTable);
-    // printf("Hello!\n");
-    // dumpPageTable(&s_MMU, getKernelPageTable());
-    // while (1) {}
     asm volatile("sfence.vma");
-
-
     SET_CSR_REG(SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, satpVal);
     asm volatile("sfence.vma");
 

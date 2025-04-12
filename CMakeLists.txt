@@ -34,6 +34,7 @@ add_executable(TauCeti
     src/cpuinfo.c
     src/scheduler.c
     src/process.c
+    src/virtio.c
 )
 
 target_include_directories(TauCeti
@@ -78,6 +79,25 @@ add_custom_target(TauCetiIso
 )
 
 add_custom_command(
+    OUTPUT always_rebuild
+    COMMAND echo
+)
+
+set(FILESYSTEM_HASH ${CMAKE_BINARY_DIR}/.fs_hash)
+add_custom_command(
+    OUTPUT ${CMAKE_BINARY_DIR}/.fs_hash
+    COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/dirhash.sh ${CMAKE_SOURCE_DIR}/filesystem ${FILESYSTEM_HASH}
+    DEPENDS always_rebuild
+)
+
+add_custom_command(
+    OUTPUT ${CMAKE_BINARY_DIR}/rootfs.img
+    COMMAND ${QEMU_IMG} create -f raw ${CMAKE_BINARY_DIR}/rootfs.img 64M
+    COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/mkfs.sh ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR}
+    DEPENDS ${FILESYSTEM_HASH}
+)
+
+add_custom_command(
     OUTPUT ${CMAKE_BINARY_DIR}/iso_root/boot/background.png
     DEPENDS TauCetiIso
     COMMAND cp -v ${CMAKE_SOURCE_DIR}/bootcfg/background.png ${CMAKE_BINARY_DIR}/iso_root/boot/
@@ -97,6 +117,7 @@ SET(QEMU_CONFIG_FLAGS
         -device qemu-xhci 
         -device usb-kbd 
         -device usb-mouse
+        -device bochs-display
         -serial mon:stdio
         -m 128M
         CACHE INTERNAL "")
@@ -106,7 +127,9 @@ add_custom_target(Boot
     COMMAND ${QEMU_BINARY} ${QEMU_CONFIG_FLAGS}
         -drive if=pflash,unit=0,format=raw,file=${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd,readonly=on
         -cdrom ${CMAKE_BINARY_DIR}/TauCeti.iso
+        -drive file=${CMAKE_BINARY_DIR}/rootfs.img,format=raw,if=virtio
     DEPENDS TauCetiIso qemu
+    DEPENDS ${CMAKE_BINARY_DIR}/rootfs.img
     DEPENDS ${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd
     DEPENDS ${CMAKE_BINARY_DIR}/iso_root/boot/background.png
 )
@@ -116,7 +139,9 @@ add_custom_target(Debug
     COMMAND ${QEMU_BINARY} -s -S ${QEMU_CONFIG_FLAGS}
         -drive if=pflash,unit=0,format=raw,file=${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd,readonly=on
         -cdrom ${CMAKE_BINARY_DIR}/TauCeti.iso
+        -drive file=${CMAKE_BINARY_DIR}/rootfs.img,format=raw,if=virtio
     DEPENDS TauCetiIso qemu
+    DEPENDS ${CMAKE_BINARY_DIR}/rootfs.img
     DEPENDS ${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd
     DEPENDS ${CMAKE_BINARY_DIR}/iso_root/boot/background.png
 )
