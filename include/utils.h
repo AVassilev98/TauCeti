@@ -11,20 +11,69 @@
 #define PAGE_RND_DWN(addr) ((((uint64_t)addr) / PAGE_SZ) * PAGE_SZ)
 #define NUM_ELEMS(arr) (sizeof(arr) / sizeof(arr[0]))
 
-#define CHECK_OR_RETURN(cond, ...) {        \
-    if (!(cond))                            \
-    {                                       \
-        printf(__VA_ARGS__);                \
-        return;                             \
-    }                                       \
-}
-#define CHECK_OR_RETURN_VAL(cond, ret, ...) {   \
-    if (!(cond))                                \
-    {                                           \
-        printf(__VA_ARGS__);                    \
-        return ret;                             \
-    }                                           \
-}
+#define CHECK_OR_RETURN_VAL(cond, ret, ...)             \
+    do {                                                \
+        if (!(cond)) {                                  \
+            printf("%s:%d (%s): ",                      \
+                   __FILE__, __LINE__, __func__);   \
+            printf(__VA_ARGS__);                        \
+            return ret;                                 \
+        }                                               \
+    } while (0)
+
+#define CHECK_OR_RETURN(cond, ...)                      \
+    do {                                                \
+        if (!(cond)) {                                  \
+            printf("%s:%d (%s): ",                      \
+                   __FILE__, __LINE__, __func__);   \
+            printf(__VA_ARGS__);                        \
+            return;                                     \
+        }                                               \
+    } while (0)
+
+#define CHECK_OK_OR_RETURN(expr, ...)                     \
+    do {                                                  \
+        TCStatus _status = (expr);                        \
+        if (_status != STATUS_OK) {                       \
+            printf("%s:%d (%s): ",                        \
+                   __FILE__, __LINE__, __func__);     \
+            printf(__VA_ARGS__);                          \
+            return _status;                               \
+        }                                                 \
+    } while (0)
+
+#define CHECK_OR_BREAK(cond, ...)                        \
+    do {                                                 \
+        if (!(cond)) {                                   \
+            printf("%s:%d (%s): ",                       \
+                   __FILE__, __LINE__, __func__);    \
+            printf(__VA_ARGS__);                         \
+            break;                                       \
+        }                                                \
+    } while (0)
+
+#define CHECK_OR_CONTINUE(cond, ...)                     \
+    do {                                                 \
+        if (!(cond)) {                                   \
+            printf("%s:%d (%s): ",                       \
+                   __FILE__, __LINE__, __func__);    \
+            printf(__VA_ARGS__);                         \
+            continue;                                    \
+        }                                                \
+    } while (0)
+
+#define CHECK_OR_GOTO(cond, label, ...)                  \
+    do {                                                 \
+        if (!(cond)) {                                   \
+            printf("%s:%d (%s): ",                       \
+                   __FILE__, __LINE__, __func__);    \
+            printf(__VA_ARGS__);                         \
+            goto label;                                  \
+        }                                                \
+    } while (0)
+#define CHECK_OK_OR_BREAK(cond, ...) CHECK_OR_BREAK(cond == STATUS_OK, __VA_ARGS__)
+#define CHECK_OK_OR_CONTINUE(cond, ...) CHECK_OR_CONTINUE(cond == STATUS_OK, __VA_ARGS__)
+#define CHECK_OK_OR_GOTO(cond, label, ...) CHECK_OR_GOTO(cond == STATUS_OK, label, __VA_ARGS__)
 
 #define ASSERT(cond, errorCode) do {                                    \
     if (!(cond))                                                        \

@@ -196,11 +196,12 @@ typedef struct VirtIODevice
 } VirtIODevice;
 
 #define MAX_VIRT_IO_DEVICES 64
-typedef struct VirtIODeviceList
+typedef struct VirtIODeviceGroup
 {
     VirtIODevice *virtIODevices[MAX_VIRT_IO_DEVICES];
     size_t deviceCount;
-} VirtIODeviceList;
+} VirtIODeviceGroup;
 
-TCStatus initializeVirtIODevices(VirtIODeviceList *deviceList, PCIController *controller);
+TCStatus virtIODeviceGroupInitialize();
+VirtIODeviceGroup *getVirtIODeviceGroup();
 TCStatus bindVirtIOBlockDevice(IBlockDevice *fnTable, VirtIODevice *device);

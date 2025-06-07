@@ -35,6 +35,8 @@ add_executable(TauCeti
     src/scheduler.c
     src/process.c
     src/virtio.c
+    src/block-device.c
+    src/ext2.c
 )
 
 target_include_directories(TauCeti

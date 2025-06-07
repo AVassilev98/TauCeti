@@ -13,6 +13,10 @@
 #define VIRTIO_DEVICE_STATUS_FEATURES_OK    BIT_SET(3)
 #define VIRTIO_DEVICE_STATUS_NEEDS_RESET    BIT_SET(6)
 #define VIRTIO_DEVICE_STATUS_FAILED         BIT_SET(7)
+
+VirtIODeviceGroup s_deviceList = {};
+VirtIODeviceGroup *getVirtIODeviceGroup() { return &s_deviceList; }
+
 static TCStatus virtIOPCIDeviceVirtQueueInit(VirtIODevice *device, uint8_t queueIdx)
 {
     CHECK_OR_RETURN_VAL(queueIdx < MAX_NUM_VIRT_IO_QUEUES, STATUS_INVALID_ARG, "Queue select %d out of range\n", queueIdx);
@@ -176,12 +180,10 @@ static TCStatus virtIOPCIDeviceInit(VirtIODevice *virtIODevice, PCIDevice *pciDe
     return STATUS_OK;
 }
 
-TCStatus initializeVirtIODevices(VirtIODeviceList *deviceList, PCIController *controller)
+TCStatus virtIODeviceGroupInitialize()
 {
-    if (!controller)
-    {
-        return STATUS_INVALID_ARG;
-    }
+    VirtIODeviceGroup *deviceList = getVirtIODeviceGroup();
+    PCIController *controller = pciControllerGet();
     size_t pciDeviceCount = 0;
     pciControllerFindDevice(controller,VIRTIO_PCI_VENDOR_ID,  VIRTIO_PCI_BLOCK_DEVICE_ID, NULL, &pciDeviceCount);
     PCIDevice *pciDeviceArray = (PCIDevice *)vmalloc(sizeof(PCIDevice *) * pciDeviceCount);
@@ -190,8 +192,9 @@ TCStatus initializeVirtIODevices(VirtIODeviceList *deviceList, PCIController *co
     VirtIODevice *virtIODeviceArray = vmalloc(sizeof(VirtIODevice) * pciDeviceCount);
     for (size_t i = 0; i < pciDeviceCount; i++)
     {
-        virtIOPCIDeviceInit(&virtIODeviceArray[i], &pciDeviceArray[i]);
+        CHECK_OK_OR_CONTINUE(virtIOPCIDeviceInit(&virtIODeviceArray[i], &pciDeviceArray[i]), "Failed to init PCI virtIO device %d\n", i);
         deviceList->virtIODevices[i] = &virtIODeviceArray[i];
+        deviceList->deviceCount++;
     }
 
 
@@ -206,8 +209,8 @@ static TCStatus virtIODeviceGeometryGet(VirtIODevice *device, BlockDeviceGeometr
     VirtIOBlkConfig *config = (VirtIOBlkConfig *)device->deviceConfig;
     *geometry = (BlockDeviceGeometry){
         .capacity = config->capacity,
-        .sectorSize = config->blkSize,
-        .numSectors = config->geometry.sectors,
+        .sectorSize = 512,
+        .numSectors = config->capacity,
         .cylinders = config->geometry.cylinders,
         .heads = config->geometry.heads
     };

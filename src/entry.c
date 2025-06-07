@@ -122,20 +122,19 @@ void initkernelProcess(ProcessInfo *kernelProcess)
 
     pciControllerInitialize(pciControllerGet(), &deviceTree);
 
-    BochsDisplay display = {};
-    bochsDisplayTryCreate(&display, pciControllerGet());
-    xRes = 2560;//framebuffer_request.response->framebuffers[0]->width;
-    yRes = 1600;//framebuffer_request.response->framebuffers[0]->height;
-    bochsDisplayConfigure(&display, 
-        xRes,
-        yRes,
-        32);
+    // BochsDisplay display = {};
+    // bochsDisplayTryCreate(&display, pciControllerGet());
+    xRes = framebuffer_request.response->framebuffers[0]->width;
+    yRes = framebuffer_request.response->framebuffers[0]->height;
+    // bochsDisplayConfigure(&display, 
+    //     xRes,
+    //     yRes,
+    //     32);
 
-    framebuffer = (volatile uint32_t *)bochsDisplayGetFramebuffer(&display);
+    framebuffer = (volatile uint32_t *)framebuffer_request.response->framebuffers[0]->address;
 
-    VirtIODeviceList deviceList = {};
-    initializeVirtIODevices(&deviceList, pciControllerGet());
-
+    virtIODeviceGroupInitialize();
+    blockDeviceGroupInitialize();
     // ProcessInfo kernelProcess = {};
     // initkernelProcess(&kernelProcess);
 
