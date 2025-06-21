@@ -8,6 +8,7 @@
 #include "riscv.h"
 
 #include "printf.h"
+#include "FCL_error.h"
 
 bool is_supervisor = false;
 uint8_t getHartID()
@@ -124,4 +125,11 @@ void printMemLayout()
     // printf("k img:  \t%p - %p\n", &_memory_start,   &_kernel_image_end);
     // printf("memory: \t%p - %p\n", &_memory_start,   &_memory_end);
     // printf("========== MEMORY LAYOUT ==========\n");
+}
+
+void FCL_assert(const char *file, int line, const char *func, const char *condition, FCL_Error errorCode)
+{
+    printf("%s:%d - %s: Condition %s failed with error code %x\n",
+        file, line, func, condition, errorCode);
+    asm volatile("wfi");
 }

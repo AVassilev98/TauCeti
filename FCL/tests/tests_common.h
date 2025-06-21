@@ -2,17 +2,14 @@
 
 #include "stdio.h"
 #include "stdlib.h"
-
-#define FCL_USER_DEFINED_ASSERT(cond, err_code)                                 \
-    do {                                                                        \
-        if (!(cond)) {                                                          \
-            fprintf(stderr, "%s:%d - %s: Assertion failed: %s with code %s\n",  \
-                __FILE__, __LINE__, __func__, #cond, #err_code);                \
-            abort();                                                            \
-        }                                                                       \
-    } while (0)
 #include "FCL_error.h"
 
+void FCL_assert(const char *file, int line, const char *func, const char *condition, FCL_Error errorCode)
+{
+    fprintf(stderr, "%s:%d - %s: Assertion failed: %s with code %s\n",
+        __FILE__, __LINE__, __func__, condition, FCL_ErrorToStringArray[errorCode]);
+    abort();
+}
 
 #include "FCL_allocator.h"
 void *generic_malloc(void *context, size_t size) { return malloc(size); }

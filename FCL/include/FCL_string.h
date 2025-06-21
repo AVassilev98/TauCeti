@@ -1,0 +1,385 @@
+#pragma once
+
+#include "FCL_memory.h"
+#include "stddef.h"
+#include "FCL_error.h"
+#include "FCL_allocator.h"
+#include "stdbool.h"
+
+typedef struct FCL_String FCL_String;
+typedef struct FCL_StringView FCL_StringView;
+
+FCL_String *FCL_String_allocate(FCL_Allocator *allocator, size_t capacity);
+FCL_String *FCL_String_create(FCL_Allocator *allocator, size_t capacity);
+FCL_String *FCL_String_copy(FCL_Allocator *allocator, const FCL_String *str);
+FCL_String *FCL_String_copy_cstr(FCL_Allocator *allocator, const char *str, size_t capacity);
+
+FCL_String *FCL_String_concat(FCL_Allocator *allocator, FCL_String **strs, size_t numStrs, size_t capacity);
+FCL_Error   FCL_String_concat_inline(FCL_String *base, FCL_String **strs, size_t numStrs);
+FCL_String *FCL_String_concat_cstr(FCL_Allocator *allocator, const char **strs, size_t numStrs, size_t capacity);
+FCL_Error   FCL_String_concat_cstr_inline(FCL_String *base, const char **strs, size_t numStrs);
+FCL_String *FCL_String_concat_view(FCL_Allocator *allocator, const FCL_StringView **strs, size_t numStrs, size_t capacity);
+FCL_Error   FCL_String_concat_view_inline(FCL_String *base, const FCL_StringView **strs, size_t numStrs);
+FCL_Error   FCL_String_append(FCL_String *base, char c);
+
+char   FCL_String_at(FCL_String *str, size_t idx);
+size_t FCL_String_len(const FCL_String *str);
+size_t FCL_strlen(const char *a);
+size_t FCL_String_capacity(const FCL_String *str);
+const char *FCL_String_cstr(const FCL_String *str);
+bool FCL_String_eql(const FCL_String *a, const FCL_String *b);
+
+size_t FCL_String_find(FCL_String *str, size_t startIdx, size_t endIdx, char c);
+size_t FCL_String_find_all(FCL_String *str, size_t startIdx, size_t endIdx, char c, size_t *out, size_t count);
+size_t FCL_String_find_last(FCL_String *str, size_t startIdx, size_t endIdx, char c);
+
+FCL_Error FCL_StringView_from_string(FCL_StringView *out, FCL_String *base, size_t startIdx, size_t len);
+FCL_Error FCL_StringView_from_cstr(FCL_StringView *out, const char *base, size_t startIdx, size_t len);
+bool FCL_StringView_eql(const FCL_StringView *a, const FCL_StringView *b);
+bool FCL_StringView_string_eql(const FCL_StringView *a, const FCL_String *b);
+size_t FCL_StringView_find(FCL_StringView *a, size_t startIdx, size_t endIdx, char c);
+size_t FCL_StringView_find_all(FCL_StringView *a, size_t startIdx, size_t endIdx, char c, size_t *out, size_t count);
+size_t FCL_StringView_find_last(FCL_StringView *a, size_t startIdx, size_t endIdx, char c);
+
+struct FCL_String
+{
+    size_t len;
+    size_t capacity;
+    char data[];
+};
+
+struct FCL_StringView
+{
+    const char *data;
+    size_t len;
+};
+
+FCL_String *FCL_String_allocate(FCL_Allocator *allocator, size_t capacity)
+{
+    FCL_String *ret = (FCL_String *)FCL_malloc(allocator, sizeof(FCL_String) + capacity + 1UL);
+    return ret;
+}
+
+FCL_String *FCL_String_create(FCL_Allocator *allocator, size_t capacity)
+{
+    FCL_String *ret = FCL_String_allocate(allocator, capacity);
+    if (ret == NULL) { return NULL; }
+    ret->capacity = capacity;
+    ret->len = 0;
+    FCL_memset(ret->data, ret->capacity + 1, '\0');
+    return ret;
+}
+
+FCL_String *FCL_String_copy(FCL_Allocator *allocator, const FCL_String *str)
+{
+    FCL_ASSERT(str, FCL_ERROR_NULLPTR);
+
+    FCL_String *ret = FCL_String_allocate(allocator, str->capacity);
+    if (ret == NULL) { return NULL; }
+    FCL_memcpy(ret, str, sizeof(FCL_String) + str->capacity + 1UL);
+    return ret;
+}
+
+FCL_String *FCL_String_copy_cstr(FCL_Allocator *allocator, const char *str, size_t capacity)
+{
+    FCL_ASSERT(str, FCL_ERROR_NULLPTR);
+    const size_t len = FCL_strlen(str);
+    if (len > capacity) { return NULL; }
+    FCL_String *ret = FCL_String_allocate(allocator, capacity);
+    if (ret == NULL) { return NULL; }
+
+    ret->capacity = capacity;
+    ret->len = len;
+    FCL_memcpy(ret->data, str, len);
+    return ret;
+}
+
+FCL_String *FCL_String_concat(FCL_Allocator *allocator, FCL_String **strs, size_t numStrs, size_t capacity)
+{
+    FCL_ASSERT(strs, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(numStrs > 0, FCL_ERROR_INVALID_ARGUMENT);
+
+    FCL_String *ret = FCL_String_create(allocator, capacity);
+    if (ret == NULL) { return NULL; }
+    FCL_Error status = FCL_String_concat_inline(ret, strs, numStrs);
+    if (status != FCL_OK)
+    {
+        FCL_free(allocator, ret);
+        return NULL;
+    }
+    return ret;
+}
+
+FCL_Error FCL_String_concat_inline(FCL_String *base, FCL_String **strs, size_t numStrs)
+{
+    FCL_ASSERT(base, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(strs, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(numStrs > 0, FCL_ERROR_INVALID_ARGUMENT);
+
+    size_t newSize = base->len;
+
+    for (size_t i = 0; i < numStrs; i++)
+    {
+        if (newSize + strs[i]->len > base->capacity)
+        {
+            return FCL_ERROR_INSUFFICIENT_RESOURCES;
+        }
+        FCL_memcpy(base->data + newSize, strs[i]->data, strs[i]->len);
+        newSize += strs[i]->len;
+    }
+    base->len = newSize;
+    return FCL_OK;
+}
+
+FCL_String *FCL_String_concat_cstr(FCL_Allocator *allocator, const char **strs, size_t numStrs, size_t capacity)
+{
+    FCL_ASSERT(strs, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(numStrs > 0, FCL_ERROR_INVALID_ARGUMENT);
+
+    FCL_String *ret = FCL_String_create(allocator, capacity);
+    if (ret == NULL) { return NULL; }
+    FCL_Error status = FCL_String_concat_cstr_inline(ret, strs, numStrs);
+    if (status != FCL_OK)
+    {
+        FCL_free(allocator, ret);
+        return NULL;
+    }
+    return ret;
+}
+FCL_Error FCL_String_concat_cstr_inline(FCL_String *base, const char **strs, size_t numStrs)
+{
+    FCL_ASSERT(base, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(strs, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(numStrs > 0, FCL_ERROR_INVALID_ARGUMENT);
+
+    size_t newSize = base->len;
+
+    for (size_t i = 0; i < numStrs; i++)
+    {
+        size_t strLen = FCL_strlen(strs[i]);
+        if (newSize + strLen > base->capacity)
+        {
+            return FCL_ERROR_INSUFFICIENT_RESOURCES;
+        }
+        FCL_memcpy(base->data + newSize, strs[i], strLen);
+        newSize += strLen;
+    }
+    base->len = newSize;
+    return FCL_OK;
+}
+
+FCL_String *FCL_String_concat_view(FCL_Allocator *allocator, const FCL_StringView **strs, size_t numStrs, size_t capacity)
+{
+    FCL_ASSERT(strs, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(numStrs > 0, FCL_ERROR_INVALID_ARGUMENT);
+
+    FCL_String *ret = FCL_String_create(allocator, capacity);
+    if (ret == NULL) { return NULL; }
+    FCL_Error status = FCL_String_concat_view_inline(ret, strs, numStrs);
+    if (status != FCL_OK)
+    {
+        FCL_free(allocator, ret);
+        return NULL;
+    }
+    return ret;
+}
+
+FCL_Error FCL_String_concat_view_inline(FCL_String *base, const FCL_StringView **strs, size_t numStrs)
+{
+    FCL_ASSERT(base, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(strs, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(numStrs > 0, FCL_ERROR_INVALID_ARGUMENT);
+
+    size_t newSize = base->len;
+
+    for (size_t i = 0; i < numStrs; i++)
+    {
+        if (newSize + strs[i]->len > base->capacity)
+        {
+            return FCL_ERROR_INSUFFICIENT_RESOURCES;
+        }
+        FCL_memcpy(base->data + newSize, strs[i]->data, strs[i]->len);
+        newSize += strs[i]->len;
+    }
+    base->len = newSize;
+    return FCL_OK;
+}
+
+FCL_Error FCL_String_append(FCL_String *base, char c)
+{
+    FCL_ASSERT(base, FCL_ERROR_NULLPTR);
+    if (c == '\0') { return FCL_OK; }
+    if (base->len == base->capacity) { return FCL_ERROR_INSUFFICIENT_RESOURCES; }
+    base->data[base->len] = c;
+    base->len++;
+    return FCL_OK;
+}
+
+char FCL_String_at(FCL_String *str, size_t idx)
+{
+    FCL_ASSERT(str, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(idx < str->len, FCL_ERROR_INVALID_ARGUMENT);
+    return str->data[idx];
+}
+
+size_t FCL_String_len(const FCL_String *str)
+{
+    FCL_ASSERT(str, FCL_ERROR_NULLPTR);
+    return str->len;
+}
+
+size_t FCL_String_capacity(const FCL_String *str)
+{
+    FCL_ASSERT(str, FCL_ERROR_NULLPTR);
+    return str->capacity;
+}
+
+const char *FCL_String_cstr(const FCL_String *str)
+{
+    FCL_ASSERT(str, FCL_ERROR_NULLPTR);
+    return str->data;
+}
+
+bool FCL_String_eql(const FCL_String *a, const FCL_String *b)
+{
+    FCL_ASSERT(a, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(b, FCL_ERROR_NULLPTR);
+
+    if (a == b)           { return true; }
+    if (a->len != b->len) { return false; }
+    return FCL_memcmp(a->data, b->data, a->len);
+}
+
+size_t FCL_strlen(const char *a)
+{
+    FCL_ASSERT(a, FCL_ERROR_NULLPTR);
+    size_t len = 0;
+    while (*a != '\0') { len++; a++; }
+    return len;
+}
+
+size_t FCL_String_find(FCL_String *str, size_t startIdx, size_t endIdx, char c)
+{
+    FCL_StringView view = {};
+    FCL_Error status = FCL_StringView_from_string(&view, str, 0, str->len);
+    if (status != FCL_OK) { return SIZE_MAX; }
+
+    return FCL_StringView_find(&view, startIdx, endIdx, c);
+}
+
+size_t FCL_String_find_all(FCL_String *str, size_t startIdx, size_t endIdx, char c, size_t *out, size_t count)
+{
+    FCL_StringView view = {};
+    FCL_Error status = FCL_StringView_from_string(&view, str, 0, str->len);
+    if (status != FCL_OK) { return SIZE_MAX; }
+
+    return FCL_StringView_find_all(&view, startIdx, endIdx, c, out, count);
+}
+
+size_t FCL_String_find_last(FCL_String *str, size_t startIdx, size_t endIdx, char c)
+{
+    FCL_StringView view = {};
+    FCL_Error status = FCL_StringView_from_string(&view, str, 0, str->len);
+    if (status != FCL_OK) { return SIZE_MAX; }
+
+    return FCL_StringView_find_last(&view, startIdx, endIdx, c);
+}
+
+FCL_Error FCL_StringView_from_string(FCL_StringView *out, FCL_String *base, size_t startIdx, size_t len)
+{
+    FCL_ASSERT(out, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(base, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(startIdx + len <= base->len, FCL_ERROR_INVALID_ARGUMENT);
+
+    out->data = &base->data[startIdx];
+    out->len = len;
+    return FCL_OK;
+}
+
+FCL_Error FCL_StringView_from_cstr(FCL_StringView *out, const char *base, size_t startIdx, size_t len)
+{
+    FCL_ASSERT(out, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(base, FCL_ERROR_NULLPTR);
+
+    size_t strLen = FCL_strlen(base);
+    if (startIdx + len <= strLen) { return FCL_ERROR_INVALID_ARGUMENT; }
+
+    out->data = &base[startIdx];
+    out->len = len;
+
+    return FCL_OK;
+}
+
+bool FCL_StringView_eql(const FCL_StringView *a, const FCL_StringView *b)
+{
+    FCL_ASSERT(a, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(b, FCL_ERROR_NULLPTR);
+    if (a->data == b->data) { return true; }
+    if (a->len != b->len) { return false; }
+    return FCL_memcmp(a->data, b->data, a->len);
+}
+
+bool FCL_StringView_string_eql(const FCL_StringView *a, const FCL_String *b)
+{
+    FCL_ASSERT(a, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(b, FCL_ERROR_NULLPTR);
+    if (a->data == b->data) { return true; }
+    if (a->len != b->len) { return false; }
+    return FCL_memcmp(a->data, b->data, a->len);
+}
+
+size_t FCL_StringView_find(FCL_StringView *a, size_t startIdx, size_t endIdx, char c)
+{
+    FCL_ASSERT(a, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(startIdx < a->len, FCL_ERROR_INVALID_ARGUMENT);
+    FCL_ASSERT(endIdx >= startIdx, FCL_ERROR_INVALID_ARGUMENT);
+
+    for (size_t i = startIdx; i < endIdx; i++)
+    {
+        if (a->data[i] == c)
+        {
+            return i;
+        }
+    }
+
+    return SIZE_MAX;
+}
+
+size_t FCL_StringView_find_all(FCL_StringView *a, size_t startIdx, size_t endIdx, char c, size_t *out, size_t count)
+{
+    FCL_ASSERT(a, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(startIdx < a->len, FCL_ERROR_INVALID_ARGUMENT);
+    FCL_ASSERT(endIdx >= startIdx, FCL_ERROR_INVALID_ARGUMENT);
+
+    size_t numHits = 0;
+    for (size_t i = startIdx; i < endIdx; i++)
+    {
+        if (a->data[i] == c)
+        {
+            if (numHits == count)
+            {
+                return FCL_ERROR_INSUFFICIENT_RESOURCES;
+            }
+            out[numHits] = i;
+            numHits++;
+        }
+    }
+    return numHits;
+}
+
+size_t FCL_StringView_find_last(FCL_StringView *a, size_t startIdx, size_t endIdx, char c)
+{
+    FCL_ASSERT(a, FCL_ERROR_NULLPTR);
+    FCL_ASSERT(startIdx < a->len, FCL_ERROR_INVALID_ARGUMENT);
+    FCL_ASSERT(endIdx >= startIdx, FCL_ERROR_INVALID_ARGUMENT);
+
+    size_t lastSeenIdx = SIZE_MAX;
+    for (size_t i = startIdx; i < endIdx; i++)
+    {
+        if (a->data[i] == c)
+        {
+            lastSeenIdx = i;
+        }
+    }
+    return lastSeenIdx;
+}

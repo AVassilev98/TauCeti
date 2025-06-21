@@ -1,5 +1,7 @@
 #pragma once
 
+#define FCL_STRINGIFY(str) #str
+
 #define CAT(a, b) a##b
 
 #define PASTE(a, b) CAT(a, b)

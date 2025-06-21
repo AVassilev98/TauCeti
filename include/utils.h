@@ -83,8 +83,6 @@
         asm volatile("wfi");                                            \
     }                                                                   \
 } while(0);
-#define FCL_USER_DEFINED_ASSERT ASSERT
-
 #define ROUND_UP(num, alignment) (((num + alignment - 1) / alignment) * alignment)
 
 uint8_t getHartID();
