@@ -66,7 +66,7 @@ static inline FCL_String *FCL_String_create(FCL_Allocator *allocator, size_t cap
     if (ret == NULL) { return NULL; }
     ret->capacity = capacity;
     ret->len = 0;
-    FCL_memset(ret->data, ret->capacity + 1, '\0');
+    FCL_memset(ret->data, '\0', ret->capacity + 1);
     return ret;
 }
 
@@ -302,7 +302,7 @@ static inline FCL_Error FCL_StringView_from_cstr(FCL_StringView *out, const char
     FCL_ASSERT(base, FCL_ERROR_NULLPTR);
 
     size_t strLen = FCL_strlen(base);
-    if (startIdx + len <= strLen) { return FCL_ERROR_INVALID_ARGUMENT; }
+    if (startIdx + len > strLen) { return FCL_ERROR_INVALID_ARGUMENT; }
 
     out->data = &base[startIdx];
     out->len = len;
@@ -314,8 +314,8 @@ static inline bool FCL_StringView_eql(const FCL_StringView *a, const FCL_StringV
 {
     FCL_ASSERT(a, FCL_ERROR_NULLPTR);
     FCL_ASSERT(b, FCL_ERROR_NULLPTR);
-    if (a->data == b->data) { return true; }
     if (a->len != b->len) { return false; }
+    if (a->data == b->data) { return true; }
     return FCL_memcmp(a->data, b->data, a->len);
 }
 
