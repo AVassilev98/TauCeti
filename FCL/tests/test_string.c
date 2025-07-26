@@ -80,10 +80,10 @@ void test_FCL_String()
     assert(FCL_StringView_string_eql(&view, str2) == false);
 
     // Cleanup
-    FCL_free(allocator, str);
-    FCL_free(allocator, copy);
-    FCL_free(allocator, str2);
-    FCL_free(allocator, concat);
+    FCL_allocator_free(allocator, str);
+    FCL_allocator_free(allocator, copy);
+    FCL_allocator_free(allocator, str2);
+    FCL_allocator_free(allocator, concat);
 
     printf("All FCL_String tests passed!\n");
 }

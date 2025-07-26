@@ -14,8 +14,6 @@
 #error  FCL_DYNAMIC_ARRAY_TYPE is not defined -- Required by [FCL_DynamicArray, FCL_DynamicArrayIterator]
 #endif
 
-#define FCL_DYNAMIC_ARRAY_TYPE int
-
 #define FCL_DYNAMIC_ARRAY FCL_NAME_GEN(FCL, FCL_DYNAMIC_ARRAY_TYPE, DynamicArray)
 typedef struct FCL_DYNAMIC_ARRAY
 {
@@ -70,7 +68,7 @@ FCL_Error FCL_DYNAMIC_ARRAY_INIT(FCL_Allocator *allocator, FCL_DYNAMIC_ARRAY *dy
     FCL_ASSERT(allocator != NULL, FCL_ERROR_NULLPTR);
     FCL_ASSERT(dynamic_array != NULL, FCL_ERROR_NULLPTR);
 
-    FCL_DYNAMIC_ARRAY_TYPE *data = FCL_malloc(allocator, sizeof(FCL_DYNAMIC_ARRAY_TYPE) * initial_capacity);
+    FCL_DYNAMIC_ARRAY_TYPE *data = FCL_allocator_malloc(allocator, sizeof(FCL_DYNAMIC_ARRAY_TYPE) * initial_capacity);
     dynamic_array->data = data;
     dynamic_array->size = 0;
     dynamic_array->capacity = initial_capacity;
@@ -83,7 +81,7 @@ FCL_Error FCL_DYNAMIC_ARRAY_DESTROY(FCL_Allocator *allocator, FCL_DYNAMIC_ARRAY 
     FCL_ASSERT(allocator != NULL, FCL_ERROR_NULLPTR);
     FCL_ASSERT(dynamic_array != NULL, FCL_ERROR_NULLPTR);
 
-    FCL_free(allocator, dynamic_array->data);
+    FCL_allocator_free(allocator, dynamic_array->data);
     FCL_memset(dynamic_array, 0, sizeof(FCL_DYNAMIC_ARRAY));
 
     return FCL_OK;
@@ -101,7 +99,7 @@ FCL_Error FCL_DYNAMIC_ARRAY_PUSH_BACK(FCL_Allocator *allocator, FCL_DYNAMIC_ARRA
     }
     if (new_capacity > dynamic_array->capacity)
     {
-        dynamic_array->data = (FCL_DYNAMIC_ARRAY_TYPE *)FCL_realloc(allocator, dynamic_array->data, new_capacity);
+        dynamic_array->data = (FCL_DYNAMIC_ARRAY_TYPE *)FCL_allocator_realloc(allocator, dynamic_array->data, new_capacity);
         FCL_ASSERT(dynamic_array->data, FCL_ERROR_NULLPTR);
         dynamic_array->capacity = new_capacity;
     }

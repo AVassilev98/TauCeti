@@ -45,7 +45,7 @@ FCL_Error FCL_RING_BUFFER_INIT(FCL_Allocator *allocator, FCL_RING_BUFFER *ring_b
     FCL_ASSERT(num_bits > 1 && num_bits <= (sizeof(size_t) * CHAR_BIT), FCL_ERROR_INVALID_ARGUMENT);
 
     size_t buffer_count = 1ULL << (num_bits - 1);
-    FCL_RING_BUFFER_TYPE *data = FCL_malloc(allocator, sizeof(FCL_RING_BUFFER_TYPE) * buffer_count);
+    FCL_RING_BUFFER_TYPE *data = FCL_allocator_malloc(allocator, sizeof(FCL_RING_BUFFER_TYPE) * buffer_count);
     if (!data)
     {
         return FCL_ERROR_ALLOC_FAILED;
@@ -65,13 +65,13 @@ FCL_Error FCL_RING_BUFFER_DESTROY(FCL_Allocator *allocator, FCL_RING_BUFFER *rin
     FCL_ASSERT(allocator, FCL_ERROR_NULLPTR);
     FCL_ASSERT(ring_buffer, FCL_ERROR_NULLPTR);
 
-    FCL_free(allocator, ring_buffer->data);
+    FCL_allocator_free(allocator, ring_buffer->data);
     FCL_memset(ring_buffer, 0, sizeof(FCL_RING_BUFFER));
 
     return FCL_OK;
 }
 
-FCL_Error FCL_RING_BUFFER_PUSH(FCL_RING_BUFFER *ring_buffer, FCL_RING_BUFFER_TYPE *elem)
+FCL_Error FCL_RING_BUFFER_PUSH(FCL_RING_BUFFER *ring_buffer, FCL_RING_BUFFER_TYPE *const elem)
 {
     FCL_ASSERT(ring_buffer != NULL, FCL_ERROR_NULLPTR);
     FCL_ASSERT(elem != NULL, FCL_ERROR_NULLPTR);
