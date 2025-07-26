@@ -17,6 +17,7 @@
 #define FCL_DYNAMIC_ARRAY FCL_NAME_GEN(FCL, FCL_DYNAMIC_ARRAY_TYPE, DynamicArray)
 typedef struct FCL_DYNAMIC_ARRAY
 {
+    FCL_Allocator *allocator;
     FCL_DYNAMIC_ARRAY_TYPE *data;
     size_t size;
     size_t capacity;
@@ -33,10 +34,10 @@ typedef struct FCL_DYNAMIC_ARRAY_ITERATOR
 FCL_Error FCL_DYNAMIC_ARRAY_INIT(FCL_Allocator *allocator, FCL_DYNAMIC_ARRAY *dynamic_array, size_t initial_capacity);
 
 #define FCL_DYNAMIC_ARRAY_DESTROY FCL_NAME_GEN(FCL, FCL_DYNAMIC_ARRAY_TYPE, dynamic_array_destroy)
-FCL_Error FCL_DYNAMIC_ARRAY_DESTROY(FCL_Allocator *allocator, FCL_DYNAMIC_ARRAY *dynamic_array);
+FCL_Error FCL_DYNAMIC_ARRAY_DESTROY(FCL_DYNAMIC_ARRAY *dynamic_array);
 
 #define FCL_DYNAMIC_ARRAY_PUSH_BACK FCL_NAME_GEN(FCL, FCL_DYNAMIC_ARRAY_TYPE, dynamic_array_push_back)
-FCL_Error FCL_DYNAMIC_ARRAY_PUSH_BACK(FCL_Allocator *allocator, FCL_DYNAMIC_ARRAY *dynamic_array, FCL_DYNAMIC_ARRAY_TYPE *p_type_arr, size_t count);
+FCL_Error FCL_DYNAMIC_ARRAY_PUSH_BACK(FCL_DYNAMIC_ARRAY *dynamic_array, FCL_DYNAMIC_ARRAY_TYPE *p_type_arr, size_t count);
 
 #define FCL_DYNAMIC_ARRAY_POP_BACK FCL_NAME_GEN(FCL, FCL_DYNAMIC_ARRAY_TYPE, dynamic_array_pop_back)
 FCL_Error FCL_DYNAMIC_ARRAY_POP_BACK(FCL_DYNAMIC_ARRAY *dynamic_array, FCL_DYNAMIC_ARRAY_TYPE *p_type_arr, size_t count);
@@ -68,6 +69,7 @@ FCL_Error FCL_DYNAMIC_ARRAY_INIT(FCL_Allocator *allocator, FCL_DYNAMIC_ARRAY *dy
     FCL_ASSERT(allocator != NULL, FCL_ERROR_NULLPTR);
     FCL_ASSERT(dynamic_array != NULL, FCL_ERROR_NULLPTR);
 
+    dynamic_array->allocator = allocator;
     FCL_DYNAMIC_ARRAY_TYPE *data = FCL_allocator_malloc(allocator, sizeof(FCL_DYNAMIC_ARRAY_TYPE) * initial_capacity);
     dynamic_array->data = data;
     dynamic_array->size = 0;
@@ -76,20 +78,18 @@ FCL_Error FCL_DYNAMIC_ARRAY_INIT(FCL_Allocator *allocator, FCL_DYNAMIC_ARRAY *dy
     return FCL_OK;
 }
 
-FCL_Error FCL_DYNAMIC_ARRAY_DESTROY(FCL_Allocator *allocator, FCL_DYNAMIC_ARRAY *dynamic_array)
+FCL_Error FCL_DYNAMIC_ARRAY_DESTROY(FCL_DYNAMIC_ARRAY *dynamic_array)
 {
-    FCL_ASSERT(allocator != NULL, FCL_ERROR_NULLPTR);
     FCL_ASSERT(dynamic_array != NULL, FCL_ERROR_NULLPTR);
 
-    FCL_allocator_free(allocator, dynamic_array->data);
+    FCL_allocator_free(dynamic_array->allocator, dynamic_array->data);
     FCL_memset(dynamic_array, 0, sizeof(FCL_DYNAMIC_ARRAY));
 
     return FCL_OK;
 }
 
-FCL_Error FCL_DYNAMIC_ARRAY_PUSH_BACK(FCL_Allocator *allocator, FCL_DYNAMIC_ARRAY *dynamic_array, FCL_DYNAMIC_ARRAY_TYPE *p_type_arr, size_t count)
+FCL_Error FCL_DYNAMIC_ARRAY_PUSH_BACK(FCL_DYNAMIC_ARRAY *dynamic_array, FCL_DYNAMIC_ARRAY_TYPE *p_type_arr, size_t count)
 {
-    FCL_ASSERT(allocator != NULL, FCL_ERROR_NULLPTR);
     FCL_ASSERT(dynamic_array != NULL, FCL_ERROR_NULLPTR);
 
     size_t new_capacity = dynamic_array->capacity;
@@ -99,7 +99,7 @@ FCL_Error FCL_DYNAMIC_ARRAY_PUSH_BACK(FCL_Allocator *allocator, FCL_DYNAMIC_ARRA
     }
     if (new_capacity > dynamic_array->capacity)
     {
-        dynamic_array->data = (FCL_DYNAMIC_ARRAY_TYPE *)FCL_allocator_realloc(allocator, dynamic_array->data, new_capacity);
+        dynamic_array->data = (FCL_DYNAMIC_ARRAY_TYPE *)FCL_allocator_realloc(dynamic_array->allocator, dynamic_array->data, new_capacity);
         FCL_ASSERT(dynamic_array->data, FCL_ERROR_NULLPTR);
         dynamic_array->capacity = new_capacity;
     }
