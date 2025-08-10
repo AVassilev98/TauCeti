@@ -5,7 +5,7 @@ cmake_policy(SET CMP0097 NEW)
 
 ExternalProject_Add(qemu
     GIT_REPOSITORY    https://github.com/qemu/qemu.git   
-    GIT_TAG           v9.2.0
+    GIT_TAG           v10.0.3
     GIT_SHALLOW       1
     GIT_SUBMODULES    ""
     UPDATE_DISCONNECTED TRUE
@@ -34,7 +34,7 @@ FetchContent_Populate(
 
 ExternalProject_Add(limine
     GIT_REPOSITORY    https://github.com/limine-bootloader/limine.git
-    GIT_TAG           v8.7.0-binary
+    GIT_TAG           v9.6.0-binary
     GIT_SHALLOW       1
     GIT_SUBMODULES    ""
     UPDATE_DISCONNECTED TRUE

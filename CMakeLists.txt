@@ -39,6 +39,12 @@ add_executable(TauCeti
     src/ext2.c
 )
 
+add_dependencies(TauCeti
+    limine
+    qemu
+    FCL
+)
+
 target_include_directories(TauCeti
     PRIVATE ${CMAKE_BINARY_DIR}/external/FCL/include
     PRIVATE ${CMAKE_BINARY_DIR}/external/limine/include
@@ -97,6 +103,7 @@ add_custom_command(
     COMMAND ${QEMU_IMG} create -f raw ${CMAKE_BINARY_DIR}/rootfs.img 64M
     COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/mkfs.sh ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR}
     DEPENDS ${FILESYSTEM_HASH}
+    DEPENDS qemu
     COMMENT  "Building rootfs.img"
 )
 
@@ -109,7 +116,7 @@ add_custom_command(
 add_custom_command(
     OUTPUT  ${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd
     COMMAND mkdir -p ${CMAKE_BINARY_DIR}/ovmf
-    COMMAND curl -Lo ${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd https://github.com/osdev0/edk2-ovmf-nightly/releases/latest/download/ovmf-code-riscv64.fd
+    COMMAND curl -Lo ${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd https://github.com/osdev0/edk2-ovmf-nightly/releases/download/nightly-2025-07-01/ovmf-code-riscv64.fd
     COMMAND dd if=/dev/zero of=${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd bs=1 count=0 seek=33554432 2>/dev/null;; 
 )
 
