@@ -25,6 +25,9 @@
 #define VIRTIO_BLK_T_IN   0
 #define VIRTIO_BLK_T_OUT  1
 
+#define VIRTIO_BLK_REQ_HEADER_SIZE 16
+#define VIRTIO_BLK_REQ_FOOTER_SIZE 1
+
 typedef struct VirtIOBlkReq  {
     uint32_t type;
     uint32_t reserved;

@@ -10,39 +10,76 @@ typedef struct FCL_BitVector
 {
     FCL_Allocator *allocator;
     size_t capacity;
-    uint64_t bits[];
+    uint64_t *bits;
 } FCL_BitVector;
 
-FCL_BitVector *FCL_bitvector_init(FCL_Allocator *allocator, size_t capacity)
+static inline FCL_Error FCL_bitvector_init_intrusive(FCL_Allocator *allocator, FCL_BitVector *bitVector, uint64_t *arr, size_t capacity)
+{
+    FCL_ASSERT(allocator == NULL, FCL_ERROR_INVALID_ARGUMENT);
+    FCL_ASSERT(bitVector, FCL_ERROR_INVALID_ARGUMENT);
+    FCL_ASSERT(arr, FCL_ERROR_INVALID_ARGUMENT);
+    FCL_ASSERT(capacity > 0, FCL_ERROR_INVALID_ARGUMENT);
+
+    bitVector->allocator = allocator;
+    bitVector->capacity = capacity;
+    bitVector->bits = arr;
+
+    return FCL_OK;
+}
+
+static inline FCL_Error FCL_bitvector_destroy_intrusive(FCL_BitVector *bitvector)
+{
+    if (bitvector->bits == NULL)
+    {
+        return FCL_OK;
+    }
+
+    FCL_ASSERT(bitvector != NULL, FCL_ERROR_INVALID_ARGUMENT);
+    FCL_memset(bitvector, 0, sizeof(*bitvector));
+    return FCL_OK;
+}
+
+static inline FCL_Error FCL_bitvector_init(FCL_Allocator *allocator, FCL_BitVector *bitVector, size_t capacity)
 {
     FCL_ASSERT(allocator, FCL_ERROR_INVALID_ARGUMENT);
+    FCL_ASSERT(bitVector, FCL_ERROR_INVALID_ARGUMENT);
     FCL_ASSERT(capacity > 0, FCL_ERROR_INVALID_ARGUMENT);
 
     size_t count = (capacity + (FCL_NUM_BITS(uint64_t)) - 1) / (FCL_NUM_BITS(uint64_t));
 
-    FCL_BitVector *bitvector = (FCL_BitVector *)allocator->FCL_allocator_malloc(allocator->context, sizeof(FCL_BitVector) + (sizeof(uint64_t) * count));
-    if (bitvector == NULL)
+    uint64_t *bits = (uint64_t *)allocator->FCL_allocator_malloc(allocator->context, (sizeof(uint64_t) * count));
+    if (bits == NULL)
     {
-        return NULL;
+        return FCL_ERROR_ALLOC_FAILED;
     }
 
-    FCL_memset(bitvector->bits, 0ULL, sizeof(uint64_t) * count);
-    bitvector->allocator = allocator;
-    bitvector->capacity = capacity;
-    return bitvector;
-}
+    FCL_memset(bits, 0ULL, sizeof(uint64_t) * count);
+    bitVector->allocator = allocator;
+    bitVector->capacity = capacity;
+    bitVector->bits = bits;
 
-FCL_Error FCL_bitvector_destroy(FCL_BitVector *bitvector)
-{
-    FCL_ASSERT(bitvector != NULL, FCL_ERROR_INVALID_ARGUMENT);
-    FCL_ASSERT(bitvector->allocator != NULL, FCL_ERROR_INVALID_ARGUMENT);
-
-    FCL_Allocator *alloc = bitvector->allocator;
-    alloc->FCL_allocator_free(alloc->context, bitvector);
     return FCL_OK;
 }
 
-FCL_Error FCL_bitvector_get(FCL_BitVector *bitvector, size_t index, bool *val)
+static inline FCL_Error FCL_bitvector_destroy(FCL_BitVector *bitvector)
+{
+    if (bitvector->bits == NULL)
+    {
+        return FCL_OK;
+    }
+
+    FCL_ASSERT(bitvector != NULL, FCL_ERROR_INVALID_ARGUMENT);
+    FCL_ASSERT(bitvector->allocator != NULL, FCL_ERROR_INVALID_ARGUMENT);
+
+
+    FCL_Allocator *alloc = bitvector->allocator;
+    alloc->FCL_allocator_free(alloc->context, bitvector->bits);
+
+    FCL_memset(bitvector, 0, sizeof(*bitvector));
+    return FCL_OK;
+}
+
+static inline FCL_Error FCL_bitvector_get(FCL_BitVector *bitvector, size_t index, bool *val)
 {
     FCL_ASSERT(bitvector != NULL, FCL_ERROR_INVALID_ARGUMENT);
     FCL_ASSERT(index < bitvector->capacity, FCL_ERROR_INVALID_ARGUMENT);
@@ -55,7 +92,7 @@ FCL_Error FCL_bitvector_get(FCL_BitVector *bitvector, size_t index, bool *val)
     return FCL_OK;
 }
 
-FCL_Error FCL_bitvector_set(FCL_BitVector *bitvector, size_t index, bool val)
+static inline FCL_Error FCL_bitvector_set(FCL_BitVector *bitvector, size_t index, bool val)
 {
     FCL_ASSERT(bitvector != NULL, FCL_ERROR_INVALID_ARGUMENT);
     FCL_ASSERT(index < bitvector->capacity, FCL_ERROR_INVALID_ARGUMENT);
@@ -75,7 +112,7 @@ FCL_Error FCL_bitvector_set(FCL_BitVector *bitvector, size_t index, bool val)
     return FCL_OK;
 }
 
-FCL_Error FCL_bitvector_set_range(FCL_BitVector *bitvector, size_t index, size_t count, bool val)
+static inline FCL_Error FCL_bitvector_set_range(FCL_BitVector *bitvector, size_t index, size_t count, bool val)
 {
     FCL_ASSERT(bitvector != NULL, FCL_ERROR_INVALID_ARGUMENT);
     FCL_ASSERT(index + count <= bitvector->capacity, FCL_ERROR_INVALID_ARGUMENT);
@@ -118,7 +155,7 @@ FCL_Error FCL_bitvector_set_range(FCL_BitVector *bitvector, size_t index, size_t
     return FCL_OK;
 }
 
-FCL_Error FCL_bitvector_get_next_set(FCL_BitVector *bitvector, size_t startIndex, size_t *outIndex)
+static inline FCL_Error FCL_bitvector_get_next_set(FCL_BitVector *bitvector, size_t startIndex, size_t *outIndex)
 {
     FCL_ASSERT(bitvector != NULL, FCL_ERROR_INVALID_ARGUMENT);
     if (startIndex == bitvector->capacity) { return FCL_ERROR_NOT_FOUND; }
@@ -154,7 +191,7 @@ check_capacity:
     return FCL_OK;
 }
 
-FCL_Error FCL_bitvector_get_next_cleared(FCL_BitVector *bitvector, size_t startIndex, size_t *outIndex)
+static inline FCL_Error FCL_bitvector_get_next_cleared(FCL_BitVector *bitvector, size_t startIndex, size_t *outIndex)
 {
     FCL_ASSERT(bitvector != NULL, FCL_ERROR_INVALID_ARGUMENT);
     if (startIndex == bitvector->capacity) { return FCL_ERROR_NOT_FOUND; }
@@ -189,7 +226,7 @@ check_capacity:
     return FCL_OK;
 }
 
-FCL_Error FCL_bitvector_get_prev_set(FCL_BitVector *bitvector, size_t endIndex, size_t *outIndex)
+static inline FCL_Error FCL_bitvector_get_prev_set(FCL_BitVector *bitvector, size_t endIndex, size_t *outIndex)
 {
     FCL_ASSERT(bitvector != NULL, FCL_ERROR_INVALID_ARGUMENT);
     FCL_ASSERT(endIndex <= bitvector->capacity, FCL_ERROR_INVALID_ARGUMENT);
@@ -229,7 +266,7 @@ done:
     return FCL_OK;
 }
 
-FCL_Error FCL_bitvector_get_prev_cleared(FCL_BitVector *bitvector, size_t endIndex, size_t *outIndex)
+static inline FCL_Error FCL_bitvector_get_prev_cleared(FCL_BitVector *bitvector, size_t endIndex, size_t *outIndex)
 {
     FCL_ASSERT(bitvector != NULL, FCL_ERROR_INVALID_ARGUMENT);
     FCL_ASSERT(endIndex <= bitvector->capacity, FCL_ERROR_INVALID_ARGUMENT);

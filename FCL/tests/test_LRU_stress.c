@@ -16,28 +16,29 @@
 #endif
 
 /* -------------- LRU wiring -------------- */
-static uint64_t lru_hash_u64(const uint64_t *k) { return FCL_knuth_hash(*k); }
-static bool     lru_eq_u64  (const uint64_t *a, const uint64_t *b) { return *a == *b; }
+static uint64_t lru_hash_u64(uint64_t *k) { return FCL_knuth_hash(*k); }
+static bool     lru_eq_u64  (uint64_t *a, uint64_t *b) { return *a == *b; }
 
 #define FCL_LRU_KEY_TYPE       uint64_t
 #define FCL_LRU_VALUE_TYPE     uint64_t
 #define FCL_LRU_HASH_FUNC      lru_hash_u64
 #define FCL_LRU_EQUALITY_FUNC  lru_eq_u64
-#include "FCL_LRU.h"
 
 /* Short-hands for macro-generated names */
-#define LRU_T           FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU)
-#define LRU_INIT        FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU_init)
-#define LRU_PUT         FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU_put)  /* requires your LRU macro to be fixed */
-#define LRU_GET         FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU_get)
-#define LRU_IT_BEGIN    FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU_iterator_begin)
-#define LRU_IT_END      FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU_iterator_end)
-#define LRU_IT_NEXT     FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU_iterator_next)
-#define LRU_IT_EQ       FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU_iterator_eq)
-#define LRU_IT_GET      FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU_iterator_get)
-
+#define LRU_T           FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRU)
+#define LRU_INIT        FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRU_init)
+#define LRU_PUT         FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRU_put)
+#define LRU_GET         FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRU_get)
+#define LRU_IT_BEGIN    FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRU_iterator_begin)
+#define LRU_IT_END      FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRU_iterator_end)
+#define LRU_IT_NEXT     FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRU_iterator_next)
+#define LRU_IT_EQ       FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRU_iterator_eq)
+#define LRU_IT_GET      FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRU_iterator_get)
 /* Node type exposed by your LRU header */
-#define LRU_NODE        FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRUNode)
+#define LRU_NODE        FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRUNode)
+
+#include "FCL_LRU.h"
+
 
 /* ------------ Simple RNG (xorshift64) ------------ */
 static uint64_t rng_state = 0x9E3779B97F4A7C15ull;
@@ -98,7 +99,7 @@ static void check_full_consistency(LRU_T *cache) {
 
 /* ------- Deterministic thrash: predictable eviction ------- */
 static void test_deterministic_thrash(void) {
-    LRU_T cache; FCL_ASSERT(LRU_INIT(&cache, &g_genericAllocator, STRESS_CAP) == FCL_OK, FCL_ERROR_GENERIC);
+    LRU_T cache; FCL_ASSERT(LRU_INIT(&g_genericAllocator, &cache, STRESS_CAP) == FCL_OK, FCL_ERROR_GENERIC);
 
     /* Fill with 0..C-1 (values = key ^ 0xA5) */
     for (uint64_t k = 0; k < STRESS_CAP; ++k) {
@@ -134,7 +135,7 @@ static void test_deterministic_thrash(void) {
 
 /* ------- Promotion rotation: accessing all keys preserves order ------- */
 static void test_promotion_rotation(void) {
-    LRU_T cache; FCL_ASSERT(LRU_INIT(&cache, &g_genericAllocator, STRESS_CAP) == FCL_OK, FCL_ERROR_GENERIC);
+    LRU_T cache; FCL_ASSERT(LRU_INIT(&g_genericAllocator, &cache, STRESS_CAP) == FCL_OK, FCL_ERROR_GENERIC);
 
     for (uint64_t k = 0; k < STRESS_CAP; ++k) {
         uint64_t v = k + 1000;
@@ -169,7 +170,7 @@ static void test_promotion_rotation(void) {
 
 /* --------------- Random stress --------------- */
 static void test_random_stress(void) {
-    LRU_T cache; FCL_ASSERT(LRU_INIT(&cache, &g_genericAllocator, STRESS_CAP) == FCL_OK, FCL_ERROR_GENERIC);
+    LRU_T cache; FCL_ASSERT(LRU_INIT(&g_genericAllocator, &cache, STRESS_CAP) == FCL_OK, FCL_ERROR_GENERIC);
 
     /* Clear trackers */
     for (size_t i = 0; i < KEY_SPACE; ++i) { ever_put[i] = 0; expected_val[i] = 0; }

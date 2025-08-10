@@ -11,6 +11,7 @@ typedef struct FCL_StringView FCL_StringView;
 
 static inline FCL_String *FCL_String_allocate(FCL_Allocator *allocator, size_t capacity);
 static inline FCL_String *FCL_String_create(FCL_Allocator *allocator, size_t capacity);
+static inline void        FCL_String_destroy(FCL_String *string);
 static inline FCL_String *FCL_String_copy(FCL_Allocator *allocator, const FCL_String *str);
 static inline FCL_String *FCL_String_copy_cstr(FCL_Allocator *allocator, const char *str, size_t capacity);
 
@@ -41,8 +42,13 @@ static inline size_t FCL_StringView_find(FCL_StringView *a, size_t startIdx, siz
 static inline size_t FCL_StringView_find_all(FCL_StringView *a, size_t startIdx, size_t endIdx, char c, size_t *out, size_t count);
 static inline size_t FCL_StringView_find_last(FCL_StringView *a, size_t startIdx, size_t endIdx, char c);
 
+static inline uint64_t FCL_String_hash(FCL_String *string);
+static inline uint64_t FCL_StringView_hash(FCL_StringView *string);
+static inline uint64_t FCL_cstr_hash(const char *string);
+
 struct FCL_String
 {
+    FCL_Allocator *allocator;
     size_t len;
     size_t capacity;
     char data[];
@@ -53,6 +59,8 @@ struct FCL_StringView
     const char *data;
     size_t len;
 };
+
+#define FCL_STRING_VIEW(str) ((FCL_StringView){ .data = (str), .len = sizeof(str) - 1 })
 
 static inline FCL_String *FCL_String_allocate(FCL_Allocator *allocator, size_t capacity)
 {
@@ -68,6 +76,11 @@ static inline FCL_String *FCL_String_create(FCL_Allocator *allocator, size_t cap
     ret->len = 0;
     FCL_memset(ret->data, '\0', ret->capacity + 1);
     return ret;
+}
+
+static inline void FCL_String_destroy(FCL_String *string)
+{
+    FCL_allocator_free(string->allocator, string);
 }
 
 static inline FCL_String *FCL_String_copy(FCL_Allocator *allocator, const FCL_String *str)
@@ -382,4 +395,38 @@ static inline size_t FCL_StringView_find_last(FCL_StringView *a, size_t startIdx
         }
     }
     return lastSeenIdx;
+}
+
+static inline uint64_t FCL_cstr_hash(const char *string)
+{
+    uint64_t hash = 14695981039346656037ULL;
+
+    while (*string != '\0')
+    {
+        size_t c = *string;
+        hash = (hash ^ c) *1099511628211ULL;
+        string++;
+    }
+
+    return hash;
+}
+
+static inline uint64_t FCL_String_hash(FCL_String *string)
+{
+    FCL_StringView sv = {.data = NULL, .len = 0};
+    FCL_ASSERT(FCL_StringView_from_string(&sv, string, 0, string->len) == FCL_OK, FCL_ERROR_INVALID_STATE);
+    return FCL_StringView_hash(&sv);
+}
+
+static inline uint64_t FCL_StringView_hash(FCL_StringView *string)
+{
+    uint64_t hash = 14695981039346656037ULL;
+
+    for (size_t i = 0; i < string->len; i++)
+    {
+        size_t c = (unsigned char)string->data[i];
+        hash = (hash ^ c) *1099511628211ULL;
+    }
+
+    return hash;
 }

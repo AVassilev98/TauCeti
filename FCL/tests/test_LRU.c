@@ -6,13 +6,25 @@
 #include "FCL_hashmap_utils.h"
 
 /* ---- LRU type configuration ---- */
-static uint64_t lru_hash_u64(const uint64_t *k) { return FCL_knuth_hash(*k); }
-static bool     lru_eq_u64  (const uint64_t *a, const uint64_t *b) { return *a == *b; }
+static uint64_t lru_hash_u64(uint64_t *k) { return FCL_knuth_hash(*k); }
+static bool     lru_eq_u64  (uint64_t *a, uint64_t *b) { return *a == *b; }
 
 #define FCL_LRU_KEY_TYPE       uint64_t
 #define FCL_LRU_VALUE_TYPE     uint64_t
 #define FCL_LRU_HASH_FUNC      lru_hash_u64
 #define FCL_LRU_EQUALITY_FUNC  lru_eq_u64
+
+/* ---- Name short-hands (portable across your macro system) ---- */
+#define LRU_T           FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRU)
+#define LRU_INIT        FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRU_init)
+#define LRU_GET         FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRU_get)
+#define LRU_PUT         FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRU_put)
+#define LRU_IT_BEGIN    FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRU_iterator_begin)
+#define LRU_IT_END      FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRU_iterator_end)
+#define LRU_IT_NEXT     FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRU_iterator_next)
+#define LRU_IT_GET      FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRU_iterator_get)
+#define LRU_IT_EQ       FCL_KV_NAME_GEN(FCL, uint64_t, uint64_t, LRU_iterator_eq)
+
 #include "FCL_LRU.h"
 
 /* If hashmap for (uint64_t -> LRUIterator) is not instantiated elsewhere,
@@ -27,16 +39,6 @@ static bool     lru_eq_u64  (const uint64_t *a, const uint64_t *b) { return *a =
 #include "FCL_hashmap.h"
 */
 
-/* ---- Name short-hands (portable across your macro system) ---- */
-#define LRU_T           FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU)
-#define LRU_INIT        FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU_init)
-#define LRU_GET         FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU_get)
-#define LRU_PUT         FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU_put)
-#define LRU_IT_BEGIN    FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU_iterator_begin)
-#define LRU_IT_END      FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU_iterator_end)
-#define LRU_IT_NEXT     FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU_iterator_next)
-#define LRU_IT_GET      FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU_iterator_get)
-#define LRU_IT_EQ       FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU_iterator_eq)
 
 /* ---- Helpers ---- */
 static void expect_get_ok(LRU_T *lru, uint64_t k, uint64_t expect_val) {
@@ -55,14 +57,14 @@ static void expect_get_not_found(LRU_T *lru, uint64_t k) {
 
 static void test_init() {
     LRU_T cache;
-    FCL_ASSERT(LRU_INIT(&cache, &g_genericAllocator, 3) == FCL_OK, FCL_ERROR_GENERIC);
+    FCL_ASSERT(LRU_INIT(&g_genericAllocator, &cache, 3) == FCL_OK, FCL_ERROR_GENERIC);
     FCL_ASSERT(cache.capacity == 3, FCL_ERROR_GENERIC);
     FCL_ASSERT(cache.size == 0, FCL_ERROR_GENERIC);
     printf("test_init passed.\n");
 }
 
 static void test_put_get_basic() {
-    LRU_T cache; LRU_INIT(&cache, &g_genericAllocator, 2);
+    LRU_T cache; LRU_INIT(&g_genericAllocator, &cache, 2);
     uint64_t k=1,v=10;
     FCL_ASSERT(LRU_PUT(&cache, &k, &v) == FCL_OK, FCL_ERROR_GENERIC);
     expect_get_ok(&cache, 1, 10);
@@ -71,7 +73,7 @@ static void test_put_get_basic() {
 }
 
 static void test_get_promotes_to_mru() {
-    LRU_T cache; LRU_INIT(&cache, &g_genericAllocator, 3);
+    LRU_T cache; LRU_INIT(&g_genericAllocator, &cache, 3);
     uint64_t k1=1,v1=10,k2=2,v2=20,k3=3,v3=30;
     LRU_PUT(&cache,&k1,&v1);
     LRU_PUT(&cache,&k2,&v2);
@@ -95,7 +97,7 @@ static void test_get_promotes_to_mru() {
 }
 
 static void test_overwrite_does_not_increase_size() {
-    LRU_T cache; LRU_INIT(&cache, &g_genericAllocator, 3);
+    LRU_T cache; LRU_INIT(&g_genericAllocator, &cache, 3);
     uint64_t k=5,v1=50,v2=77;
     LRU_PUT(&cache,&k,&v1);
     size_t before = cache.size;
@@ -106,7 +108,7 @@ static void test_overwrite_does_not_increase_size() {
 }
 
 static void test_evict_basic() {
-    LRU_T cache; LRU_INIT(&cache, &g_genericAllocator, 2);
+    LRU_T cache; LRU_INIT(&g_genericAllocator, &cache, 2);
     uint64_t k1=1,v1=10,k2=2,v2=20,k3=3,v3=30;
     LRU_PUT(&cache,&k1,&v1);
     LRU_PUT(&cache,&k2,&v2);
@@ -121,7 +123,7 @@ static void test_evict_basic() {
 }
 
 static void test_evict_respects_recent_access() {
-    LRU_T cache; LRU_INIT(&cache, &g_genericAllocator, 2);
+    LRU_T cache; LRU_INIT(&g_genericAllocator, &cache, 2);
     uint64_t k1=1,v1=10,k2=2,v2=20,k3=3,v3=30;
     LRU_PUT(&cache,&k1,&v1);
     LRU_PUT(&cache,&k2,&v2);
@@ -136,7 +138,7 @@ static void test_evict_respects_recent_access() {
 }
 
 static void test_capacity_never_exceeded() {
-    LRU_T cache; LRU_INIT(&cache, &g_genericAllocator, 8);
+    LRU_T cache; LRU_INIT(&g_genericAllocator, &cache, 8);
     for (uint64_t i=0;i<100;i++) {
         uint64_t val = i+1000;
         LRU_PUT(&cache,&i,&val);
@@ -150,7 +152,7 @@ static void test_capacity_never_exceeded() {
 }
 
 static void test_iterator_order() {
-    LRU_T cache; LRU_INIT(&cache, &g_genericAllocator, 3);
+    LRU_T cache; LRU_INIT(&g_genericAllocator, &cache, 3);
     uint64_t k1=1,v1=10,k2=2,v2=20,k3=3,v3=30;
     LRU_PUT(&cache,&k1,&v1);           /* order: [1] */
     LRU_PUT(&cache,&k2,&v2);           /* [1,2] */
@@ -170,7 +172,7 @@ static void test_iterator_order() {
 }
 
 static void test_error_cases() {
-    LRU_T cache; LRU_INIT(&cache, &g_genericAllocator, 2);
+    LRU_T cache; LRU_INIT(&g_genericAllocator, &cache, 2);
     FCL_uint64_t_uint64_t_LRUNode *out = NULL;
 
     /* GET missing */

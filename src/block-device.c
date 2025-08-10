@@ -79,7 +79,7 @@ TCStatus blockDeviceGroupInitialize()
             switch (partitionEntry->partitionType)
             {
                 case MBR_PARTITION_TYPE_LINUX:
-                    CHECK_OR_CONTINUE(createExt2FS(blockDevice, i) != NULL, "Failed to initialize EXT2 FS\n");
+                    CHECK_OR_CONTINUE(mountExt2FS(NULL, blockDevice, i, NULL) != NULL, "Failed to initialize EXT2 FS\n");
                     break;
                 default:
                     break;

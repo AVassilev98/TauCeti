@@ -80,16 +80,16 @@ add_custom_target(TauCetiIso
     DEPENDS TauCeti
 )
 
+set(FILESYSTEM_HASH ${CMAKE_BINARY_DIR}/.fs_hash.stamp)
 add_custom_command(
-    OUTPUT always_rebuild
-    COMMAND echo
-)
-
-set(FILESYSTEM_HASH ${CMAKE_BINARY_DIR}/.fs_hash)
-add_custom_command(
-    OUTPUT ${CMAKE_BINARY_DIR}/.fs_hash
+    OUTPUT ${CMAKE_BINARY_DIR}/._fs_hash.stamp
+           ${FILESYSTEM_HASH}
     COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/dirhash.sh ${CMAKE_SOURCE_DIR}/filesystem ${FILESYSTEM_HASH}
-    DEPENDS always_rebuild
+    COMMENT  "Updating filesystem hash"
+)
+add_custom_target(always_rebuild_target ALL
+    DEPENDS ${CMAKE_BINARY_DIR}/.fs_hash.stamp
+    DEPENDS ${CMAKE_BINARY_DIR}/rootfs.img
 )
 
 add_custom_command(
@@ -97,6 +97,7 @@ add_custom_command(
     COMMAND ${QEMU_IMG} create -f raw ${CMAKE_BINARY_DIR}/rootfs.img 64M
     COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/mkfs.sh ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR}
     DEPENDS ${FILESYSTEM_HASH}
+    COMMENT  "Building rootfs.img"
 )
 
 add_custom_command(
@@ -129,7 +130,7 @@ add_custom_target(Boot
     COMMAND ${QEMU_BINARY} ${QEMU_CONFIG_FLAGS}
         -drive if=pflash,unit=0,format=raw,file=${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd,readonly=on
         -cdrom ${CMAKE_BINARY_DIR}/TauCeti.iso
-        -drive file=${CMAKE_BINARY_DIR}/rootfs.img,format=raw,if=virtio
+        -drive file=${CMAKE_BINARY_DIR}/rootfs.img,format=raw,if=virtio,snapshot=on
     DEPENDS TauCetiIso qemu
     DEPENDS ${CMAKE_BINARY_DIR}/rootfs.img
     DEPENDS ${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd
@@ -141,7 +142,7 @@ add_custom_target(Debug
     COMMAND ${QEMU_BINARY} -s -S ${QEMU_CONFIG_FLAGS}
         -drive if=pflash,unit=0,format=raw,file=${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd,readonly=on
         -cdrom ${CMAKE_BINARY_DIR}/TauCeti.iso
-        -drive file=${CMAKE_BINARY_DIR}/rootfs.img,format=raw,if=virtio
+        -drive file=${CMAKE_BINARY_DIR}/rootfs.img,format=raw,if=virtio,snapshot=on
     DEPENDS TauCetiIso qemu
     DEPENDS ${CMAKE_BINARY_DIR}/rootfs.img
     DEPENDS ${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd

@@ -19,6 +19,7 @@ CreateFCLTest(TestLRU test_LRU test_LRU.c)
 CreateFCLTest(TestLRUStress test_LRU_stress test_LRU_stress.c)
 CreateFCLTest(TestHandle test_handle test_handle.c)
 CreateFCLTest(TestArenaAllocator test_arena_allocator test_arena_allocator.c)
+CreateFCLTest(TestBitUtils test_bit test_bit.c)
 
 add_custom_target(FCLRunTests 
     COMMAND ctest --output-on-failure
@@ -34,4 +35,5 @@ add_custom_target(FCLRunTests
     DEPENDS test_LRU_stress
     DEPENDS test_handle
     DEPENDS test_arena_allocator
+    DEPENDS test_bit
 )

@@ -1,9 +1,29 @@
 #include "ext2.h"
+#include "FCL_bitvector.h"
+#include "FCL_error.h"
 #include "FCL_memory.h"
 #include "block-device.h"
 #include "kalloc.h"
+#include "vfs.h"
+#include "FCL_string.h"
 
 #define EXT2_SUPERBLOCK_SECTOR_IDX 2
+#define EXT2_MAGIC_NUMBER 0xef53
+
+static void killExt2FS(struct VFSSuperBlock *sb)
+{
+
+}
+
+static const FCL_StringView ext2FSFclStr = FCL_STRING_VIEW("EXT2");
+
+struct VFSSuperBlock *mountExt2FS(void *fsType, BlockDevice *bd, unsigned partitionId, void *data);
+
+struct VFSFileSystemType ext2FileSystemType = {
+    .mount = NULL,
+    .kill_sb = killExt2FS,
+    .name = &ext2FSFclStr
+};
 
 static inline size_t numBlockGroups(Ext2FS *fs)
 {
@@ -20,7 +40,13 @@ static inline size_t fragmentSize(Ext2FS *fs)
     return (1024 << fs->superBlock.log2FragSz);
 }
 
-TCStatus readExt2BlockNonBlocking(Ext2FS *fs, uint8_t *block, size_t blockIdx, size_t numBlocks)
+typedef enum BlockIOOperation
+{
+    BLOCK_IO_OP_READ,
+    BLOCK_IO_OP_WRITE,
+} BlockIOOperation;
+
+TCStatus opExt2BlockNonBlocking(Ext2FS *fs, uint8_t *block, size_t blockIdx, size_t numBlocks, BlockIOOperation op)
 {
     BlockDeviceGeometry geometry = {};
     void *ctx = fs->pUnderlyingDev->blockDevFnTable.context;
@@ -31,7 +57,18 @@ TCStatus readExt2BlockNonBlocking(Ext2FS *fs, uint8_t *block, size_t blockIdx, s
     uint32_t sectorIdx = startLBA + blockIdx * sectorsPerBlock;
     uint32_t numSectors = numBlocks * sectorsPerBlock;
 
-    CHECK_OK_OR_RETURN(fs->pUnderlyingDev->blockDevFnTable.read(ctx, sectorIdx, block, numSectors), "Failed to enqueue read\n");
+    switch (op)
+    {
+        case BLOCK_IO_OP_READ:
+            CHECK_OK_OR_RETURN(fs->pUnderlyingDev->blockDevFnTable.read(ctx, sectorIdx, block, numSectors), "Failed to enqueue read\n");
+            break;
+        case BLOCK_IO_OP_WRITE:
+            CHECK_OK_OR_RETURN(fs->pUnderlyingDev->blockDevFnTable.write(ctx, sectorIdx, block, numSectors), "Failed to enqueue write\n");
+            break;
+        default:
+            return STATUS_UNSUPPORTED;
+    }
+
     
     return STATUS_OK;
 }
@@ -39,60 +76,19 @@ TCStatus readExt2BlockNonBlocking(Ext2FS *fs, uint8_t *block, size_t blockIdx, s
 TCStatus readExt2BlockBlocking(Ext2FS *fs, uint8_t *block, size_t blockIdx, size_t numBlocks)
 {
     void *ctx = fs->pUnderlyingDev->blockDevFnTable.context;
-    CHECK_OK_OR_RETURN(readExt2BlockNonBlocking(fs, block, blockIdx, numBlocks), "Failed to enqueue read\n");
+    CHECK_OK_OR_RETURN(opExt2BlockNonBlocking(fs, block, blockIdx, numBlocks, BLOCK_IO_OP_READ), "Failed to enqueue read\n");
     CHECK_OK_OR_RETURN(fs->pUnderlyingDev->blockDevFnTable.flush(ctx), "VirtIO Read method failed\n");
 
     return STATUS_OK;
 }
 
-Ext2FS *createExt2FS(BlockDevice *bd, uint8_t partitionId)
+TCStatus writeExt2BlockBlocking(Ext2FS *fs, uint8_t *block, size_t blockIdx, size_t numBlocks)
 {
-    size_t startLBA = bd->mbr.partitions[partitionId].startLBA;
-    BlockDeviceGeometry geometry = {};
-    bd->blockDevFnTable.getGeometry(bd->blockDevFnTable.context, &geometry);
+    void *ctx = fs->pUnderlyingDev->blockDevFnTable.context;
+    CHECK_OK_OR_RETURN(opExt2BlockNonBlocking(fs, block, blockIdx, numBlocks, BLOCK_IO_OP_WRITE), "Failed to enqueue write\n");
+    CHECK_OK_OR_RETURN(fs->pUnderlyingDev->blockDevFnTable.flush(ctx), "VirtIO Write method failed\n");
 
-    MemoryDescriptor stagingBufferDescriptor = {
-        .alignment = PAGE_SZ,
-        .size = PAGE_SZ,
-    };
-    CHECK_OR_RETURN_VAL(pAllocMemDescriptor(&stagingBufferDescriptor) == STATUS_OK, NULL, "Failed to allocate staging buffer\n");
-    uint8_t *stagingBuffer = (uint8_t *)stagingBufferDescriptor.virtualAddr;
-
-    bd->blockDevFnTable.read(bd->blockDevFnTable.context, startLBA + EXT2_SUPERBLOCK_SECTOR_IDX, stagingBuffer,
-        ROUND_UP(1024, geometry.sectorSize) / geometry.sectorSize);
-    bd->blockDevFnTable.flush(bd->blockDevFnTable.context);
-
-    CHECK_OR_RETURN_VAL(((SuperBlock *)stagingBuffer)->ext2Sig == 0xef53, NULL, "EXT2 signature does not match!\n");
-
-    SuperBlock *sb = (SuperBlock *)stagingBuffer;
-
-    Ext2FS *fs = vmalloc(sizeof(Ext2FS));
-
-    FCL_memcpy(&fs->superBlock, sb, sizeof(SuperBlock));
-    fs->pUnderlyingDev = bd;
-    fs->partitionIdx = partitionId;
-
-    size_t blockGroupDescriptorTableSize = sizeof(GroupDescriptorEntry) * numBlockGroups(fs);
-    size_t blockGroupDescriptorTableNumBlocks = (blockGroupDescriptorTableSize + blockSize(fs) - 1) / blockSize(fs);
-    uint32_t blockDeviceGroupDescriptorTableBlockIdx = blockSize(fs) == 1024 ? 2 : 1;
-    GroupDescriptorEntry *blockGroupDescriptorTable = vmalloc(blockGroupDescriptorTableSize);
-
-    CHECK_OR_RETURN_VAL(pFreeMemDescriptor(&stagingBufferDescriptor) == STATUS_OK, NULL, "Failed to free staging buffer\n");
-
-
-    
-    stagingBufferDescriptor.size = blockSize(fs) * blockGroupDescriptorTableNumBlocks;
-    CHECK_OR_RETURN_VAL(pAllocMemDescriptor(&stagingBufferDescriptor) == STATUS_OK, NULL, "Failed to allocate staging buffer\n");
-    CHECK_OR_RETURN_VAL(readExt2BlockBlocking(fs, (uint8_t *)stagingBufferDescriptor.virtualAddr,
-        blockDeviceGroupDescriptorTableBlockIdx, blockGroupDescriptorTableNumBlocks) == STATUS_OK, 
-        NULL, "Failed to read group descriptor table\n");
-    FCL_memcpy(blockGroupDescriptorTable, (uint8_t *)(stagingBufferDescriptor.virtualAddr), blockGroupDescriptorTableSize);
-    fs->numBlockGroups = numBlockGroups(fs);
-    fs->blockGroupDescriptorTable = blockGroupDescriptorTable;
-    
-    dumpExt2FS(fs);
-
-    return fs;
+    return STATUS_OK;
 }
 
 static TCStatus allocateStagingBuffer(Ext2FS *fs, MemoryDescriptor *out, size_t numSectors)
@@ -106,7 +102,7 @@ static TCStatus allocateStagingBuffer(Ext2FS *fs, MemoryDescriptor *out, size_t 
     return STATUS_OK;
 }
 
-TCStatus readInodes(Ext2FS *fs, uint32_t *inodes, Inode *out, size_t inodeCount)
+TCStatus readExt2Inodes(Ext2FS *fs, uint32_t *inodes, Ext2Inode *out, size_t inodeCount)
 {
     MemoryDescriptor stagingBuffer = {};
     CHECK_OK_OR_RETURN(allocateStagingBuffer(fs, &stagingBuffer, 1), "Failed to allocate staging buffer\n");
@@ -124,8 +120,10 @@ TCStatus readInodes(Ext2FS *fs, uint32_t *inodes, Inode *out, size_t inodeCount)
         CHECK_OK_OR_RETURN(readExt2BlockBlocking(fs, (uint8_t *)stagingBuffer.virtualAddr, inodeTableStart + inodeBlockIdxInGroup, 1),
             "Failed to read block descriptor group\n");
         
-        FCL_memcpy(&out[i], (uint8_t *)(stagingBuffer.virtualAddr + inodeByteOffsetInBlock), sizeof(Inode));
+        FCL_memcpy(&out[i], (uint8_t *)(stagingBuffer.virtualAddr + inodeByteOffsetInBlock), sizeof(Ext2Inode));
     }
+
+    CHECK_OK_OR_RETURN(pFreeMemDescriptor(&stagingBuffer), "Failed to free inode memory descriptor");
 
     return STATUS_OK;
 }
@@ -141,14 +139,14 @@ TCStatus dumpExt2FS(Ext2FS *fs)
     printf("Mounting EXT2 Filesystem...\n");
 
     uint32_t inodeIdx = EXT2_ROOT_INODE_IDX;
-    Inode inode = {};
-    DirectoryEntry *dirEntry = NULL;
+    Ext2Inode inode = {};
+    Ext2DirectoryEntry *dirEntry = NULL;
 
     uint8_t pathLen = 1;
     char path[256] = {"/"};
 
     // read root node
-    readInodes(fs, &inodeIdx, &inode, 1);
+    readExt2Inodes(fs, &inodeIdx, &inode, 1);
 
     while (true)
     {
@@ -157,18 +155,17 @@ TCStatus dumpExt2FS(Ext2FS *fs)
             case INODE_TYPE_DIRECTORY:
             {
                 readExt2BlockBlocking(fs, (uint8_t *)stagingBufferDesc.virtualAddr, inode.blockIdx[0], 1);
-                // FCL_memcpy(&dirEntry, (uint8_t *)stagingBufferDesc.virtualAddr, inode.szLower);
                 uint64_t dirEntryAddr = stagingBufferDesc.virtualAddr;
-                dirEntry = (DirectoryEntry *)dirEntryAddr;
+                dirEntry = (Ext2DirectoryEntry *)dirEntryAddr;
                 while (dirEntry->inode == 2 || dirEntry->inode == 11)
                 {
                     dirEntryAddr += dirEntry->size;
-                    dirEntry = (DirectoryEntry *)(dirEntryAddr);
+                    dirEntry = (Ext2DirectoryEntry *)(dirEntryAddr);
                 }
                 FCL_memcpy(&path[pathLen], dirEntry->name, dirEntry->nameLen);
                 pathLen += dirEntry->nameLen;
                 path[pathLen] = '\0';
-                readInodes(fs, &dirEntry->inode, &inode, 1);
+                readExt2Inodes(fs, &dirEntry->inode, &inode, 1);
                 break;
             }
             case INODE_TYPE_REGULAR_FILE:
@@ -186,11 +183,157 @@ TCStatus dumpExt2FS(Ext2FS *fs)
                 return STATUS_OK;
             }
             default:
-                printf("Unsupported Inode type!\n");
+                printf("Unsupported Ext2Inode type!\n");
         }
     }
 
 
+    return STATUS_OK;
+}
+
+TCStatus ext2FillVfsInode(Ext2FS *ext2, Ext2Inode *inode, VFSInode *out)
+{
+    *out = (VFSInode){
+        .underlying = inode,
+        .ops = NULL
+    };
 
     return STATUS_OK;
+}
+
+VFSInode *allocExt2Inode(struct VFSSuperBlock *sb)
+{
+    Ext2FS *ext2 = (Ext2FS *)sb->underlying;
+    size_t freeInodeIdx = SIZE_MAX;
+    size_t blockGroupIndex = SIZE_MAX;
+    TCStatus status = STATUS_OK;
+    VFSInode *foundInode = NULL;
+
+    FCL_BitVector intrusiveInodeBitVector = {};
+    MemoryDescriptor stagingBufferDescriptor = {};
+    CHECK_OR_RETURN_VAL(allocateStagingBuffer(ext2, &stagingBufferDescriptor, 1) == STATUS_OK, NULL, "Failed to allocate staging buffer\n");
+    uint8_t *stagingBuffer = (uint8_t *)stagingBufferDescriptor.virtualAddr;
+    FCL_bitvector_init_intrusive(NULL, &intrusiveInodeBitVector, (uint64_t *)stagingBuffer, blockSize(ext2) * FCL_NUM_BITS(uint64_t));
+
+    FCL_Error inodeFoundStatus = FCL_ERROR_NOT_FOUND;
+    for (blockGroupIndex = 0; blockGroupIndex < ext2->numBlockGroups; blockGroupIndex++)
+    {
+        Ext2GroupDescriptorEntry *entry = &ext2->blockGroupDescriptorTable[blockGroupIndex];
+        readExt2BlockBlocking(ext2, (uint8_t *)intrusiveInodeBitVector.bits, entry->inodeUsageBitmapIdx, 1);
+
+        inodeFoundStatus = FCL_bitvector_get_next_cleared(&intrusiveInodeBitVector, 0, &freeInodeIdx);
+        if (inodeFoundStatus == FCL_OK)
+        {
+            FCL_bitvector_set(&intrusiveInodeBitVector, freeInodeIdx, true);
+            freeInodeIdx++;
+            *intrusiveInodeBitVector.bits = 0xabcdef;
+            writeExt2BlockBlocking(ext2, (uint8_t *)intrusiveInodeBitVector.bits, entry->inodeUsageBitmapIdx, 1);
+            FCL_memset(intrusiveInodeBitVector.bits, 0, 4096);
+            readExt2BlockBlocking(ext2, (uint8_t *)intrusiveInodeBitVector.bits, entry->inodeUsageBitmapIdx, 1);
+            break;
+        }
+    }
+
+    if (inodeFoundStatus != FCL_OK)
+    {
+        status = STATUS_NOT_FOUND;
+        goto cleanup;
+    }
+
+    Ext2Inode *ext2Inode = vmalloc(sizeof(Ext2Inode));
+    if (ext2Inode == NULL)
+    {
+        status = STATUS_BAD_ALLOC;
+        goto cleanup;
+    }
+    CHECK_OK_OR_GOTO(status, readExt2Inodes(ext2, (uint32_t *)&freeInodeIdx, ext2Inode, 1), cleanup, "Failed to read Ext2Inodes");
+    
+    VFSInode *vfsInode = vmalloc(sizeof(VFSInode));
+    if (vfsInode == NULL)
+    {
+        status = STATUS_BAD_ALLOC;
+        goto cleanup;
+    }
+    CHECK_OK_OR_GOTO(status, ext2FillVfsInode(ext2, ext2Inode, vfsInode), cleanup, "Failed to fill VFS Inode");
+
+    foundInode = vfsInode;
+
+cleanup:
+    if (status != STATUS_OK)
+    {
+        if (vfsInode != NULL) { vfree(vfsInode); }
+        if (ext2Inode != NULL) { vfree(ext2Inode); }
+    }
+    FCL_bitvector_destroy_intrusive(&intrusiveInodeBitVector);
+    if (stagingBuffer) {
+        pFreeMemDescriptor(&stagingBufferDescriptor);
+    }
+
+    return foundInode;
+}
+
+// static const VFSSuperBlockOpTable EXT2SuperBlockOpTable = {
+    // struct VFSInode *(*allocInode)(struct VFSSuperBlock *sb);
+    // void (*destroyInode)(struct VFSInode *);
+    // void (*freeInode)(struct VFSInode *);
+
+    // void (*dirtyInode) (struct VFSInode *, int flags);
+    // int (*writeInode) (struct VFSInode *);
+// };
+
+struct VFSSuperBlock *mountExt2FS(void *fsType, BlockDevice *bd, unsigned partitionId, void *data)
+{
+    size_t startLBA = bd->mbr.partitions[partitionId].startLBA;
+    BlockDeviceGeometry geometry = {};
+    bd->blockDevFnTable.getGeometry(bd->blockDevFnTable.context, &geometry);
+
+    MemoryDescriptor stagingBufferDescriptor = {
+        .alignment = PAGE_SZ,
+        .size = PAGE_SZ,
+    };
+    CHECK_OR_RETURN_VAL(pAllocMemDescriptor(&stagingBufferDescriptor) == STATUS_OK, NULL, "Failed to allocate staging buffer\n");
+    uint8_t *stagingBuffer = (uint8_t *)stagingBufferDescriptor.virtualAddr;
+
+    bd->blockDevFnTable.read(bd->blockDevFnTable.context, startLBA + EXT2_SUPERBLOCK_SECTOR_IDX, stagingBuffer,
+        ROUND_UP(1024, geometry.sectorSize) / geometry.sectorSize);
+    bd->blockDevFnTable.flush(bd->blockDevFnTable.context);
+
+    CHECK_OR_RETURN_VAL(((Ext2SuperBlock *)stagingBuffer)->ext2Sig == EXT2_MAGIC_NUMBER, NULL, "EXT2 signature does not match!\n");
+
+    Ext2SuperBlock *sb = (Ext2SuperBlock *)stagingBuffer;
+
+    Ext2FS *fs = vmalloc(sizeof(Ext2FS));
+    VFSSuperBlock *vfsSb = vmalloc(sizeof(VFSSuperBlock));
+
+    FCL_memcpy(&fs->superBlock, sb, sizeof(Ext2SuperBlock));
+    fs->pUnderlyingDev = bd;
+    fs->partitionIdx = partitionId;
+
+    size_t blockGroupDescriptorTableSize = sizeof(Ext2GroupDescriptorEntry) * numBlockGroups(fs);
+    size_t blockGroupDescriptorTableNumBlocks = (blockGroupDescriptorTableSize + blockSize(fs) - 1) / blockSize(fs);
+    uint32_t blockDeviceGroupDescriptorTableBlockIdx = blockSize(fs) == 1024 ? 2 : 1;
+    Ext2GroupDescriptorEntry *blockGroupDescriptorTable = vmalloc(blockGroupDescriptorTableSize);
+
+    CHECK_OR_RETURN_VAL(pFreeMemDescriptor(&stagingBufferDescriptor) == STATUS_OK, NULL, "Failed to free staging buffer\n");
+
+    stagingBufferDescriptor.size = blockSize(fs) * blockGroupDescriptorTableNumBlocks;
+    CHECK_OR_RETURN_VAL(pAllocMemDescriptor(&stagingBufferDescriptor) == STATUS_OK, NULL, "Failed to allocate staging buffer\n");
+    CHECK_OR_RETURN_VAL(readExt2BlockBlocking(fs, (uint8_t *)stagingBufferDescriptor.virtualAddr,
+        blockDeviceGroupDescriptorTableBlockIdx, blockGroupDescriptorTableNumBlocks) == STATUS_OK, 
+        NULL, "Failed to read group descriptor table\n");
+    FCL_memcpy(blockGroupDescriptorTable, (uint8_t *)(stagingBufferDescriptor.virtualAddr), blockGroupDescriptorTableSize);
+    fs->numBlockGroups = numBlockGroups(fs);
+    fs->blockGroupDescriptorTable = blockGroupDescriptorTable;
+    
+
+    *vfsSb = (VFSSuperBlock){
+        .ops = NULL,
+        .underlying = fs,
+    };
+
+    VFSInode *inode = allocExt2Inode(vfsSb);
+    inode->ops = NULL;
+
+    dumpExt2FS(fs);
+    return vfsSb;
 }

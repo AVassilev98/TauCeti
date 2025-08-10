@@ -5,6 +5,7 @@ CMAKE_BINARY_DIR=$2
 FREE_LOOP=$(losetup --find)
 
 sudo losetup "$FREE_LOOP" rootfs.img
+sudo chmod +666 rootfs.img
 sudo parted "$FREE_LOOP" mklabel msdos
 sudo parted "$FREE_LOOP" mkpart primary ext2 1MiB 100%
 sudo partprobe "$FREE_LOOP"

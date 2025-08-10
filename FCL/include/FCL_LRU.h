@@ -26,6 +26,35 @@
 #error  FCL_LRU_EQUALITY_FUNC is not defined -- Required by [FCL_LRU]
 #endif
 
+#ifndef FCL_LRU_KEY_MOVE_FUNC
+#define FCL_LRU_KEY_MOVE_FUNC LRU_copy_key_trivial
+static inline void LRU_copy_key_trivial(FCL_LRU_KEY_TYPE *dst, const FCL_LRU_KEY_TYPE *src) { FCL_memcpy(dst, src, sizeof(FCL_LRU_KEY_TYPE)); }
+#endif
+static inline void FCL_LRU_KEY_MOVE_FUNC(FCL_LRU_KEY_TYPE *dst, const FCL_LRU_KEY_TYPE *src);
+
+#ifndef FCL_LRU_VALUE_MOVE_FUNC
+#define FCL_LRU_VALUE_MOVE_FUNC LRU_copy_value_trivial
+static inline void LRU_copy_value_trivial(FCL_LRU_VALUE_TYPE *dst, const FCL_LRU_VALUE_TYPE *src) { FCL_memcpy(dst, src, sizeof(FCL_LRU_VALUE_TYPE)); }
+#endif
+static inline void FCL_LRU_VALUE_MOVE_FUNC(FCL_LRU_VALUE_TYPE *dst, const FCL_LRU_VALUE_TYPE *src);
+
+#ifndef FCL_LRU_KEY_DESTROY_FUNC
+#define FCL_LRU_KEY_DESTROY_FUNC LRU_destroy_key_trivial
+static inline void LRU_destroy_key_trivial(FCL_LRU_KEY_TYPE *key) {}
+#endif
+static inline void FCL_LRU_KEY_DESTROY_FUNC(FCL_LRU_KEY_TYPE *key);
+
+#ifndef FCL_LRU_VALUE_DESTROY_FUNC
+#define FCL_LRU_VALUE_DESTROY_FUNC LRU_destroy_value_trivial
+static inline void LRU_destroy_value_trivial(FCL_LRU_VALUE_TYPE *val) {}
+#endif
+void FCL_LRU_VALUE_DESTROY_FUNC(FCL_LRU_VALUE_TYPE *val);
+
+#ifndef FCL_LRU_NODE_EVICTABLE_FUNC
+#define FCL_LRU_NODE_EVICTABLE_FUNC FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU_node_evictable)
+static inline bool FCL_LRU_NODE_EVICTABLE_FUNC(FCL_LRU_VALUE_TYPE *node) { return true; }
+#endif
+bool FCL_LRU_NODE_EVICTABLE_FUNC(FCL_LRU_VALUE_TYPE *node);
 
 #define FCL_LRU_NODE FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRUNode)
 typedef struct FCL_LRU_NODE
@@ -82,7 +111,7 @@ static inline bool FCL_LRU_ITERATOR_EQ(FCL_LRU_ITERATOR it, FCL_LRU_ITERATOR oth
 static inline FCL_LRU_NODE *FCL_LRU_ITERATOR_GET(FCL_LRU_ITERATOR it) { return &it.ptr->data; }
 
 #define FCL_LRU_INIT FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_VALUE_TYPE, LRU_init)
-static inline FCL_Error FCL_LRU_INIT(FCL_LRU *LRU, FCL_Allocator *allocator, size_t capacity)
+static inline FCL_Error FCL_LRU_INIT(FCL_Allocator *allocator, FCL_LRU *LRU, size_t capacity)
 {
     FCL_Error status = FCL_OK;
     FCL_Error hashMapStatus = FCL_OK;
@@ -95,15 +124,6 @@ static inline FCL_Error FCL_LRU_INIT(FCL_LRU *LRU, FCL_Allocator *allocator, siz
     dlistStatus = FCL_NAME_GEN(FCL, FCL_LRU_NODE, dlist_init)(allocator, &LRU->dlist);
     status = dlistStatus;
     if (dlistStatus != FCL_OK) { goto error; }
-
-    for (size_t i = 0; i < capacity; i++)
-    {
-        FCL_NAME_GEN(FCL, FCL_LRU_NODE, DListNode) *listNode = NULL;
-        listNode = FCL_NAME_GEN(FCL, FCL_LRU_NODE, dlist_node_make)(&LRU->dlist);
-        if (listNode == NULL) { goto error; }
-        status = FCL_NAME_GEN(FCL, FCL_LRU_NODE, dlist_append_node)(&LRU->dlist, listNode);
-        if (status != FCL_OK) { goto error; }
-    }
 
     LRU->allocator = allocator;
     LRU->size = 0;
@@ -154,7 +174,8 @@ static inline FCL_Error FCL_LRU_PUT(FCL_LRU *LRU, FCL_LRU_KEY_TYPE *key, FCL_LRU
     FCL_Error found = FCL_LRU_GET(LRU, key, &node);
     if (found == FCL_OK)
     {
-        FCL_memcpy(&node->val, value, sizeof(FCL_LRU_VALUE_TYPE));
+        FCL_LRU_VALUE_DESTROY_FUNC(&node->val);
+        FCL_LRU_VALUE_MOVE_FUNC(&node->val, value);
         return FCL_OK;
     }
 
@@ -163,21 +184,38 @@ static inline FCL_Error FCL_LRU_PUT(FCL_LRU *LRU, FCL_LRU_KEY_TYPE *key, FCL_LRU
         status = FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_ITERATOR, hashmap_remove)(&LRU->hashmap, &LRU->dlist.head->data.key);
         if (status != FCL_OK) { return status; }
     }
+    else
+    {
+        FCL_NAME_GEN(FCL, FCL_LRU_NODE, DListNode) *newNode = FCL_NAME_GEN(FCL, FCL_LRU_NODE, dlist_node_make)(&LRU->dlist);
+        if (newNode == NULL) { return FCL_ERROR_ALLOC_FAILED; }
+        status = FCL_NAME_GEN(FCL, FCL_LRU_NODE, dlist_prepend_node)(&LRU->dlist, newNode);
+        if (status != FCL_OK)
+        {
+            FCL_NAME_GEN(FCL, FCL_LRU_NODE, dlist_node_destroy)(&LRU->dlist, newNode);
+            return status;
+        }
+    }
 
     FCL_NAME_GEN(FCL, FCL_LRU_NODE, DListNode) *listNode = LRU->dlist.head;
-    status = FCL_NAME_GEN(FCL, FCL_LRU_NODE, dlist_remove_node)(&LRU->dlist, listNode);
-    if (status != FCL_OK) { return status; }
-    status = FCL_NAME_GEN(FCL, FCL_LRU_NODE, dlist_append_node)(&LRU->dlist, listNode);
-    if (status != FCL_OK) { return status; }
+    do
+    {
+        status = FCL_NAME_GEN(FCL, FCL_LRU_NODE, dlist_remove_node)(&LRU->dlist, listNode);
+        if (status != FCL_OK) { return status; }
+        status = FCL_NAME_GEN(FCL, FCL_LRU_NODE, dlist_append_node)(&LRU->dlist, listNode);
+        if (status != FCL_OK) { return status; }
+    } while(FCL_LRU_NODE_EVICTABLE_FUNC(&listNode->data.val) == false);
 
-    FCL_memcpy(&listNode->data.key, key, sizeof(FCL_LRU_KEY_TYPE));
-    FCL_memcpy(&listNode->data.val, value, sizeof(FCL_LRU_VALUE_TYPE));
+    FCL_LRU_KEY_DESTROY_FUNC(&listNode->data.key);
+    FCL_LRU_KEY_MOVE_FUNC(&listNode->data.key, key);
+
+    FCL_LRU_VALUE_DESTROY_FUNC(&listNode->data.val);
+    FCL_LRU_VALUE_MOVE_FUNC(&listNode->data.val, value);
 
     FCL_NAME_GEN(FCL, FCL_LRU_NODE, DListIterator) it = FCL_NAME_GEN(FCL, FCL_LRU_NODE, dlist_iterator_init)(listNode);
     status = FCL_KV_NAME_GEN(FCL, FCL_LRU_KEY_TYPE, FCL_LRU_ITERATOR, hashmap_put)(&LRU->hashmap, key, &it);
     if (status != FCL_OK) { return status; }
-
     if (LRU->size < LRU->capacity) { LRU->size++; }
+
     return FCL_OK;
 }
 
@@ -197,3 +235,13 @@ static inline FCL_Error FCL_LRU_PUT(FCL_LRU *LRU, FCL_LRU_KEY_TYPE *key, FCL_LRU
 #undef FCL_LRU_INIT
 #undef FCL_LRU_GET
 #undef FCL_LRU_PUT
+
+#undef FCL_LRU_KEY_TYPE
+#undef FCL_LRU_VALUE_TYPE
+#undef FCL_LRU_HASH_FUNC
+#undef FCL_LRU_EQUALITY_FUNC
+#undef FCL_LRU_KEY_MOVE_FUNC
+#undef FCL_LRU_VALUE_MOVE_FUNC
+#undef FCL_LRU_KEY_DESTROY_FUNC
+#undef FCL_LRU_VALUE_DESTROY_FUNC
+#undef FCL_LRU_NODE_EVICTABLE_FUNC

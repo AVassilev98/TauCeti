@@ -22,8 +22,8 @@
 #error  FCL_HASH_SET_EQUALITY_FUNC is not defined -- Required by [FCL_Hashmap]
 #endif
 
-uint64_t FCL_HASH_SET_HASH_FUNC(const FCL_HASH_SET_KEY_TYPE *key);
-bool FCL_HASH_SET_EQUALITY_FUNC(const FCL_HASH_SET_KEY_TYPE *a, const FCL_HASH_SET_KEY_TYPE *b);
+uint64_t FCL_HASH_SET_HASH_FUNC(FCL_HASH_SET_KEY_TYPE *key);
+bool FCL_HASH_SET_EQUALITY_FUNC(FCL_HASH_SET_KEY_TYPE *a, FCL_HASH_SET_KEY_TYPE *b);
 
 #define FCL_HASH_SET FCL_NAME_GEN(FCL, FCL_HASH_SET_KEY_TYPE, HashSet)
 typedef struct FCL_HASH_SET
@@ -31,22 +31,22 @@ typedef struct FCL_HASH_SET
     FCL_Allocator *allocator;
     size_t capacity;
     size_t size;
-    FCL_BitVector *allocated;
+    FCL_BitVector allocated;
     FCL_HASH_SET_KEY_TYPE *elements;
 } FCL_HASH_SET;
 
 #define FCL_HASH_SET_ITERATOR FCL_NAME_GEN(FCL, FCL_HASH_SET_KEY_TYPE, HashSetIterator)
 typedef struct FCL_HASH_SET_ITERATOR
 {
-    const FCL_HASH_SET *hashset;
+    FCL_HASH_SET *hashset;
     size_t index;
 } FCL_HASH_SET_ITERATOR;
 
 #define FCL_HASH_SET_IT_BEGIN FCL_NAME_GEN(FCL, FCL_HASH_SET_KEY_TYPE, hashset_iterator_begin)
-static inline FCL_HASH_SET_ITERATOR FCL_HASH_SET_IT_BEGIN(const FCL_HASH_SET *hashset)
+static inline FCL_HASH_SET_ITERATOR FCL_HASH_SET_IT_BEGIN(FCL_HASH_SET *hashset)
 {
     size_t index = SIZE_MAX;
-    FCL_Error status = FCL_bitvector_get_next_set(hashset->allocated, 0, &index);
+    FCL_Error status = FCL_bitvector_get_next_set(&hashset->allocated, 0, &index);
     if (status != FCL_OK)
     {
         index = SIZE_MAX;
@@ -58,7 +58,7 @@ static inline FCL_HASH_SET_ITERATOR FCL_HASH_SET_IT_BEGIN(const FCL_HASH_SET *ha
     };
 }
 #define FCL_HASH_SET_IT_END FCL_NAME_GEN(FCL, FCL_HASH_SET_KEY_TYPE, hashset_iterator_end)
-static inline FCL_HASH_SET_ITERATOR FCL_HASH_SET_IT_END(const FCL_HASH_SET *hashset)
+static inline FCL_HASH_SET_ITERATOR FCL_HASH_SET_IT_END(FCL_HASH_SET *hashset)
 {
     return (FCL_HASH_SET_ITERATOR) {
         .hashset = hashset,
@@ -67,10 +67,10 @@ static inline FCL_HASH_SET_ITERATOR FCL_HASH_SET_IT_END(const FCL_HASH_SET *hash
 }
 
 #define FCL_HASH_SET_IT_NEXT FCL_NAME_GEN(FCL, FCL_HASH_SET_KEY_TYPE, hashset_iterator_next)
-static inline FCL_HASH_SET_ITERATOR FCL_HASH_SET_IT_NEXT(const FCL_HASH_SET *hashset, FCL_HASH_SET_ITERATOR it)
+static inline FCL_HASH_SET_ITERATOR FCL_HASH_SET_IT_NEXT(FCL_HASH_SET *hashset, FCL_HASH_SET_ITERATOR it)
 {
     size_t index = SIZE_MAX;
-    FCL_Error status = FCL_bitvector_get_next_set(hashset->allocated, it.index + 1, &index);
+    FCL_Error status = FCL_bitvector_get_next_set(&hashset->allocated, it.index + 1, &index);
     if (status != FCL_OK)
     {
         index = SIZE_MAX;
@@ -96,7 +96,7 @@ static inline FCL_HASH_SET_KEY_TYPE *FCL_HASH_SET_IT_GET(FCL_HASH_SET_ITERATOR i
 }
 
 #define FCL_HASH_SET_HASH FCL_NAME_GEN(FCL, FCL_HASH_SET_KEY_TYPE, hashset_hash)
-static inline size_t FCL_HASH_SET_HASH(FCL_HASH_SET *hashset, const FCL_HASH_SET_KEY_TYPE *key)
+static inline size_t FCL_HASH_SET_HASH(FCL_HASH_SET *hashset, FCL_HASH_SET_KEY_TYPE *key)
 {
     return FCL_HASH_SET_HASH_FUNC(key) & FCL_BIT_MASK_64(FCL_ctz(hashset->capacity));
 }
@@ -114,10 +114,10 @@ static inline FCL_Error FCL_HASH_SET_INIT(FCL_Allocator *allocator, FCL_HASH_SET
     FCL_Error status = FCL_OK;
 
     FCL_HASH_SET_KEY_TYPE *elements = NULL;
-    FCL_BitVector *allocated = NULL;
 
-    allocated = FCL_bitvector_init(allocator, hashsetCapacityP2);
-    if (allocated == NULL)
+    FCL_BitVector bv;
+    status = FCL_bitvector_init(allocator, &bv, hashsetCapacityP2);
+    if (status != FCL_OK)
     {
         status = FCL_ERROR_ALLOC_FAILED;
         goto cleanup;
@@ -132,10 +132,7 @@ static inline FCL_Error FCL_HASH_SET_INIT(FCL_Allocator *allocator, FCL_HASH_SET
 cleanup:
     if (status != FCL_OK)
     {
-        if (allocated)
-        {
-            FCL_bitvector_destroy(allocated);
-        }
+        FCL_bitvector_destroy(&hashset->allocated);
         if (elements)
         {
             FCL_allocator_free(allocator, elements);
@@ -147,8 +144,8 @@ cleanup:
         {
             .allocator = allocator,
             .capacity = hashsetCapacityP2,
+            .allocated = bv,
             .size = 0,
-            .allocated = allocated,
             .elements = elements,
         };
     }
@@ -161,9 +158,9 @@ static inline FCL_Error FCL_HASH_SET_DESTROY(FCL_HASH_SET *hashset)
 {
     FCL_Error status = FCL_OK;
     FCL_allocator_free(hashset->allocator, hashset->elements);
-    status = FCL_bitvector_destroy(hashset->allocated);
+    status = FCL_bitvector_destroy(&hashset->allocated);
     hashset->allocator = NULL;
-    hashset->allocated = NULL;
+    hashset->allocated.bits = NULL;
     hashset->elements = NULL;
     hashset->capacity = 0;
     hashset->size = 0;
@@ -176,12 +173,12 @@ static inline FCL_Error FCL_HASH_SET_GET_FREE_IDX(FCL_HASH_SET *hashset, size_t 
 {
     size_t freeIndex = SIZE_MAX;
     FCL_Error findStatus = FCL_OK;
-    findStatus = FCL_bitvector_get_next_cleared(hashset->allocated, startIdx, &freeIndex);
+    findStatus = FCL_bitvector_get_next_cleared(&hashset->allocated, startIdx, &freeIndex);
 
     // wraparound case
     if (findStatus != FCL_OK)
     {
-        findStatus = FCL_bitvector_get_next_cleared(hashset->allocated, 0, &freeIndex);
+        findStatus = FCL_bitvector_get_next_cleared(&hashset->allocated, 0, &freeIndex);
         freeIndex += hashset->capacity;
     }
 
@@ -200,12 +197,12 @@ static inline FCL_Error FCL_HASH_SET_GET_FREE_IDX_PREV(FCL_HASH_SET *hashset, si
 {
     size_t freeIndex = SIZE_MAX;
     FCL_Error findStatus = FCL_OK;
-    findStatus = FCL_bitvector_get_prev_cleared(hashset->allocated, endIndex, &freeIndex);
+    findStatus = FCL_bitvector_get_prev_cleared(&hashset->allocated, endIndex, &freeIndex);
 
     // wraparound case
     if (findStatus != FCL_OK)
     {
-        findStatus = FCL_bitvector_get_prev_cleared(hashset->allocated, hashset->capacity, &freeIndex);
+        findStatus = FCL_bitvector_get_prev_cleared(&hashset->allocated, hashset->capacity, &freeIndex);
     }
 
     // Could not find an entry
@@ -223,7 +220,7 @@ static inline FCL_Error FCL_HASH_SET_GET_FREE_IDX_PREV(FCL_HASH_SET *hashset, si
 static inline FCL_Error FCL_HASH_SET_RESIZE(FCL_HASH_SET *hashset);
 
 #define FCL_HASH_SET_PUT FCL_NAME_GEN(FCL, FCL_HASH_SET_KEY_TYPE, hashset_put)
-static inline FCL_Error FCL_HASH_SET_PUT(FCL_HASH_SET *hashset, const FCL_HASH_SET_KEY_TYPE *key)
+static inline FCL_Error FCL_HASH_SET_PUT(FCL_HASH_SET *hashset, FCL_HASH_SET_KEY_TYPE *key)
 {
     size_t placeIndex = FCL_HASH_SET_HASH(hashset, key);
     size_t freeIndex = SIZE_MAX;
@@ -250,10 +247,10 @@ static inline FCL_Error FCL_HASH_SET_PUT(FCL_HASH_SET *hashset, const FCL_HASH_S
     FCL_memcpy(&hashset->elements[finalIndex], key, sizeof(FCL_HASH_SET_KEY_TYPE));
 
     bool isOccupied = false;
-    status = FCL_bitvector_get(hashset->allocated, finalIndex, &isOccupied);
+    status = FCL_bitvector_get(&hashset->allocated, finalIndex, &isOccupied);
     if (!isOccupied)
     {
-        status = FCL_bitvector_set(hashset->allocated, finalIndex, true);
+        status = FCL_bitvector_set(&hashset->allocated, finalIndex, true);
         hashset->size++;
     }
 
@@ -268,7 +265,7 @@ static inline FCL_Error FCL_HASH_SET_PUT(FCL_HASH_SET *hashset, const FCL_HASH_S
 }
 
 #define FCL_HASH_SET_GET FCL_NAME_GEN(FCL, FCL_HASH_SET_KEY_TYPE, hashset_get)
-static inline FCL_Error FCL_HASH_SET_GET(FCL_HASH_SET *hashset, const FCL_HASH_SET_KEY_TYPE *key, FCL_HASH_SET_KEY_TYPE **out)
+static inline FCL_Error FCL_HASH_SET_GET(FCL_HASH_SET *hashset, FCL_HASH_SET_KEY_TYPE *key, FCL_HASH_SET_KEY_TYPE **out)
 {
     if (key == NULL)
     {
@@ -282,7 +279,7 @@ static inline FCL_Error FCL_HASH_SET_GET(FCL_HASH_SET *hashset, const FCL_HASH_S
 
     size_t finalIndex = placeIndex; 
     bool isOccupied = true;
-    FCL_bitvector_get(hashset->allocated, finalIndex & capacityBitMask, &isOccupied);
+    FCL_bitvector_get(&hashset->allocated, finalIndex & capacityBitMask, &isOccupied);
     if (status != FCL_OK)
     {
         return status;
@@ -296,7 +293,7 @@ static inline FCL_Error FCL_HASH_SET_GET(FCL_HASH_SET *hashset, const FCL_HASH_S
             return FCL_OK;
         }
         finalIndex++;
-        status = FCL_bitvector_get(hashset->allocated, finalIndex & capacityBitMask, &isOccupied);
+        status = FCL_bitvector_get(&hashset->allocated, finalIndex & capacityBitMask, &isOccupied);
         if (status != FCL_OK)
         {
             return status;
@@ -307,7 +304,7 @@ static inline FCL_Error FCL_HASH_SET_GET(FCL_HASH_SET *hashset, const FCL_HASH_S
 }
 
 #define FCL_HASH_SET_REMOVE FCL_NAME_GEN(FCL, FCL_HASH_SET_KEY_TYPE, hashset_remove)
-static inline FCL_Error FCL_HASH_SET_REMOVE(FCL_HASH_SET *hashset, const FCL_HASH_SET_KEY_TYPE *key)
+static inline FCL_Error FCL_HASH_SET_REMOVE(FCL_HASH_SET *hashset, FCL_HASH_SET_KEY_TYPE *key)
 {
     FCL_Error status = FCL_OK;
     FCL_HASH_SET_KEY_TYPE *node = NULL;
@@ -371,7 +368,7 @@ static inline FCL_Error FCL_HASH_SET_REMOVE(FCL_HASH_SET *hashset, const FCL_HAS
 
     } while(candidateReplacementIndex != SIZE_MAX);
 
-    FCL_bitvector_set(hashset->allocated, emptyNodeIndex & capacityBitMask, false);
+    FCL_bitvector_set(&hashset->allocated, emptyNodeIndex & capacityBitMask, false);
     hashset->size--;
 
     return status;
@@ -391,7 +388,7 @@ static inline FCL_Error FCL_HASH_SET_RESIZE(FCL_HASH_SET *hashset)
         return status;
     }
 
-    while (FCL_bitvector_get_next_set(hashset->allocated, setIndex, &setIndex) == FCL_OK)
+    while (FCL_bitvector_get_next_set(&hashset->allocated, setIndex, &setIndex) == FCL_OK)
     {
         FCL_HASH_SET_KEY_TYPE *elem = &hashset->elements[setIndex];
         FCL_HASH_SET_PUT(&newHashSet, elem);

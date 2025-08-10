@@ -22,12 +22,36 @@
 #ifndef FCL_HASH_MAP_HASH_FUNC
 #error  FCL_HASH_MAP_HASH_FUNC is not defined -- Required by [FCL_Hashmap]
 #endif
+uint64_t FCL_HASH_MAP_HASH_FUNC(FCL_HASH_MAP_KEY_TYPE *key);
+
 #ifndef FCL_HASH_MAP_EQUALITY_FUNC
 #error  FCL_HASH_MAP_EQUALITY_FUNC is not defined -- Required by [FCL_Hashmap]
 #endif
+bool FCL_HASH_MAP_EQUALITY_FUNC(FCL_HASH_MAP_KEY_TYPE *a, FCL_HASH_MAP_KEY_TYPE *b);
 
-uint64_t FCL_HASH_MAP_HASH_FUNC(const FCL_HASH_MAP_KEY_TYPE *key);
-bool FCL_HASH_MAP_EQUALITY_FUNC(const FCL_HASH_MAP_KEY_TYPE *a, const FCL_HASH_MAP_KEY_TYPE *b);
+#ifndef FCL_HASH_MAP_KEY_COPY_FUNC
+#define FCL_HASH_MAP_KEY_COPY_FUNC hash_map_copy_key_trivial
+static inline void hash_map_copy_key_trivial(FCL_HASH_MAP_KEY_TYPE *dst, FCL_HASH_MAP_KEY_TYPE *src) { FCL_memcpy(dst, src, sizeof(FCL_HASH_MAP_KEY_TYPE)); }
+#endif
+void FCL_HASH_MAP_KEY_COPY_FUNC(FCL_HASH_MAP_KEY_TYPE *dst, FCL_HASH_MAP_KEY_TYPE *src);
+
+#ifndef FCL_HASH_MAP_VALUE_COPY_FUNC
+#define FCL_HASH_MAP_VALUE_COPY_FUNC hash_map_copy_value_trivial
+static inline void hash_map_copy_value_trivial(FCL_HASH_MAP_VALUE_TYPE *dst, FCL_HASH_MAP_VALUE_TYPE *src) { FCL_memcpy(dst, src, sizeof(FCL_HASH_MAP_VALUE_TYPE)); }
+#endif
+void FCL_HASH_MAP_VALUE_COPY_FUNC(FCL_HASH_MAP_VALUE_TYPE *dst, FCL_HASH_MAP_VALUE_TYPE *src);
+
+#ifndef FCL_HASH_MAP_KEY_DESTROY_FUNC
+#define FCL_HASH_MAP_KEY_DESTROY_FUNC hash_map_destroy_key_trivial
+static inline void hash_map_destroy_key_trivial(FCL_HASH_MAP_KEY_TYPE *key) {}
+#endif
+void FCL_HASH_MAP_KEY_DESTROY_FUNC(FCL_HASH_MAP_KEY_TYPE *key);
+
+#ifndef FCL_HASH_MAP_VALUE_DESTROY_FUNC
+#define FCL_HASH_MAP_VALUE_DESTROY_FUNC hash_map_destroy_value_trivial
+static inline void hash_map_destroy_value_trivial(FCL_HASH_MAP_VALUE_TYPE *val) {}
+#endif
+void FCL_HASH_MAP_VALUE_DESTROY_FUNC(FCL_HASH_MAP_VALUE_TYPE *val);
 
 #define FCL_HASH_MAP_NODE FCL_KV_NAME_GEN(FCL, FCL_HASH_MAP_KEY_TYPE, FCL_HASH_MAP_VALUE_TYPE, HashMapNode)
 typedef struct FCL_HASH_MAP_NODE
@@ -42,22 +66,22 @@ typedef struct FCL_HASH_MAP
     FCL_Allocator *allocator;
     size_t capacity;
     size_t size;
-    FCL_BitVector *allocated;
+    FCL_BitVector allocated;
     FCL_HASH_MAP_NODE *elements;
 } FCL_HASH_MAP;
 
 #define FCL_HASH_MAP_ITERATOR FCL_KV_NAME_GEN(FCL, FCL_HASH_MAP_KEY_TYPE, FCL_HASH_MAP_VALUE_TYPE, HashMapIterator)
 typedef struct FCL_HASH_MAP_ITERATOR
 {
-    const FCL_HASH_MAP *hashmap;
+    FCL_HASH_MAP *hashmap;
     size_t index;
 } FCL_HASH_MAP_ITERATOR;
 
 #define FCL_HASH_MAP_IT_BEGIN FCL_KV_NAME_GEN(FCL, FCL_HASH_MAP_KEY_TYPE, FCL_HASH_MAP_VALUE_TYPE, hashmap_iterator_begin)
-static inline FCL_HASH_MAP_ITERATOR FCL_HASH_MAP_IT_BEGIN(const FCL_HASH_MAP *hashmap)
+static inline FCL_HASH_MAP_ITERATOR FCL_HASH_MAP_IT_BEGIN(FCL_HASH_MAP *hashmap)
 {
     size_t index = SIZE_MAX;
-    FCL_Error status = FCL_bitvector_get_next_set(hashmap->allocated, 0, &index);
+    FCL_Error status = FCL_bitvector_get_next_set(&hashmap->allocated, 0, &index);
     if (status != FCL_OK)
     {
         index = SIZE_MAX;
@@ -69,7 +93,7 @@ static inline FCL_HASH_MAP_ITERATOR FCL_HASH_MAP_IT_BEGIN(const FCL_HASH_MAP *ha
     };
 }
 #define FCL_HASH_MAP_IT_END FCL_KV_NAME_GEN(FCL, FCL_HASH_MAP_KEY_TYPE, FCL_HASH_MAP_VALUE_TYPE, hashmap_iterator_end)
-static inline FCL_HASH_MAP_ITERATOR FCL_HASH_MAP_IT_END(const FCL_HASH_MAP *hashmap)
+static inline FCL_HASH_MAP_ITERATOR FCL_HASH_MAP_IT_END(FCL_HASH_MAP *hashmap)
 {
     return (FCL_HASH_MAP_ITERATOR) {
         .hashmap = hashmap,
@@ -78,10 +102,10 @@ static inline FCL_HASH_MAP_ITERATOR FCL_HASH_MAP_IT_END(const FCL_HASH_MAP *hash
 }
 
 #define FCL_HASH_MAP_IT_NEXT FCL_KV_NAME_GEN(FCL, FCL_HASH_MAP_KEY_TYPE, FCL_HASH_MAP_VALUE_TYPE, hashmap_iterator_next)
-static inline FCL_HASH_MAP_ITERATOR FCL_HASH_MAP_IT_NEXT(const FCL_HASH_MAP *hashmap, FCL_HASH_MAP_ITERATOR it)
+static inline FCL_HASH_MAP_ITERATOR FCL_HASH_MAP_IT_NEXT(FCL_HASH_MAP *hashmap, FCL_HASH_MAP_ITERATOR it)
 {
     size_t index = SIZE_MAX;
-    FCL_Error status = FCL_bitvector_get_next_set(hashmap->allocated, it.index + 1, &index);
+    FCL_Error status = FCL_bitvector_get_next_set(&hashmap->allocated, it.index + 1, &index);
     if (status != FCL_OK)
     {
         index = SIZE_MAX;
@@ -107,7 +131,7 @@ static inline FCL_HASH_MAP_NODE *FCL_HASH_MAP_IT_GET(FCL_HASH_MAP_ITERATOR it)
 }
 
 #define FCL_HASH_MAP_HASH FCL_KV_NAME_GEN(FCL, FCL_HASH_MAP_KEY_TYPE, FCL_HASH_MAP_VALUE_TYPE, hashmap_hash)
-static inline size_t FCL_HASH_MAP_HASH(FCL_HASH_MAP *hashmap, const FCL_HASH_MAP_KEY_TYPE *key)
+static inline size_t FCL_HASH_MAP_HASH(FCL_HASH_MAP *hashmap, FCL_HASH_MAP_KEY_TYPE *key)
 {
     return FCL_HASH_MAP_HASH_FUNC(key) & FCL_BIT_MASK_64(FCL_ctz(hashmap->capacity));
 }
@@ -115,20 +139,20 @@ static inline size_t FCL_HASH_MAP_HASH(FCL_HASH_MAP *hashmap, const FCL_HASH_MAP
 #define FCL_HASH_MAP_INIT FCL_KV_NAME_GEN(FCL, FCL_HASH_MAP_KEY_TYPE, FCL_HASH_MAP_VALUE_TYPE, hashmap_init)
 static inline FCL_Error FCL_HASH_MAP_INIT(FCL_Allocator *allocator, FCL_HASH_MAP *hashmap, size_t capacity)
 {
-    static const size_t minimumCapacity = 256;
-    const size_t loadFactorCapacity = capacity * FCL_HASH_MAP_LOAD_FACTOR; // ensure we can fit N elements without resizing
-    const size_t hashmapCapacity = FCL_MAX(minimumCapacity, loadFactorCapacity);
-    const size_t clz = FCL_clz(hashmapCapacity - 1);
-    const size_t bitWidth = FCL_NUM_BITS(uint64_t) - clz;
-    const size_t hashmapCapacityP2 = FCL_BIT_SET(bitWidth);
+    static size_t minimumCapacity = 256;
+    size_t loadFactorCapacity = capacity * FCL_HASH_MAP_LOAD_FACTOR; // ensure we can fit N elements without resizing
+    size_t hashmapCapacity = FCL_MAX(minimumCapacity, loadFactorCapacity);
+    size_t clz = FCL_clz(hashmapCapacity - 1);
+    size_t bitWidth = FCL_NUM_BITS(uint64_t) - clz;
+    size_t hashmapCapacityP2 = FCL_BIT_SET(bitWidth);
 
     FCL_Error status = FCL_OK;
 
     FCL_HASH_MAP_NODE *elements = NULL;
-    FCL_BitVector *allocated = NULL;
 
-    allocated = FCL_bitvector_init(allocator, hashmapCapacityP2);
-    if (allocated == NULL)
+    FCL_BitVector bv;
+    status = FCL_bitvector_init(allocator, &bv, hashmapCapacityP2);
+    if (status != FCL_OK)
     {
         status = FCL_ERROR_ALLOC_FAILED;
         goto cleanup;
@@ -143,10 +167,7 @@ static inline FCL_Error FCL_HASH_MAP_INIT(FCL_Allocator *allocator, FCL_HASH_MAP
 cleanup:
     if (status != FCL_OK)
     {
-        if (allocated)
-        {
-            FCL_bitvector_destroy(allocated);
-        }
+        FCL_bitvector_destroy(&hashmap->allocated);
         if (elements)
         {
             FCL_allocator_free(allocator, elements);
@@ -159,7 +180,7 @@ cleanup:
             .allocator = allocator,
             .capacity = hashmapCapacityP2,
             .size = 0,
-            .allocated = allocated,
+            .allocated = bv,
             .elements = elements,
         };
     }
@@ -172,9 +193,8 @@ static inline FCL_Error FCL_HASH_MAP_DESTROY(FCL_HASH_MAP *hashmap)
 {
     FCL_Error status = FCL_OK;
     FCL_allocator_free(hashmap->allocator, hashmap->elements);
-    status = FCL_bitvector_destroy(hashmap->allocated);
+    status = FCL_bitvector_destroy(&hashmap->allocated);
     hashmap->allocator = NULL;
-    hashmap->allocated = NULL;
     hashmap->elements = NULL;
     hashmap->capacity = 0;
     hashmap->size = 0;
@@ -187,12 +207,12 @@ static inline FCL_Error FCL_HASH_MAP_GET_FREE_IDX(FCL_HASH_MAP *hashmap, size_t 
 {
     size_t freeIndex = SIZE_MAX;
     FCL_Error findStatus = FCL_OK;
-    findStatus = FCL_bitvector_get_next_cleared(hashmap->allocated, startIdx, &freeIndex);
+    findStatus = FCL_bitvector_get_next_cleared(&hashmap->allocated, startIdx, &freeIndex);
 
     // wraparound case
     if (findStatus != FCL_OK)
     {
-        findStatus = FCL_bitvector_get_next_cleared(hashmap->allocated, 0, &freeIndex);
+        findStatus = FCL_bitvector_get_next_cleared(&hashmap->allocated, 0, &freeIndex);
         freeIndex += hashmap->capacity;
     }
 
@@ -211,12 +231,12 @@ static inline FCL_Error FCL_HASH_MAP_GET_FREE_IDX_PREV(FCL_HASH_MAP *hashmap, si
 {
     size_t freeIndex = SIZE_MAX;
     FCL_Error findStatus = FCL_OK;
-    findStatus = FCL_bitvector_get_prev_cleared(hashmap->allocated, endIndex, &freeIndex);
+    findStatus = FCL_bitvector_get_prev_cleared(&hashmap->allocated, endIndex, &freeIndex);
 
     // wraparound case
     if (findStatus != FCL_OK)
     {
-        findStatus = FCL_bitvector_get_prev_cleared(hashmap->allocated, hashmap->capacity, &freeIndex);
+        findStatus = FCL_bitvector_get_prev_cleared(&hashmap->allocated, hashmap->capacity, &freeIndex);
     }
 
     // Could not find an entry
@@ -234,7 +254,7 @@ static inline FCL_Error FCL_HASH_MAP_GET_FREE_IDX_PREV(FCL_HASH_MAP *hashmap, si
 static inline FCL_Error FCL_HASH_MAP_RESIZE(FCL_HASH_MAP *hashmap);
 
 #define FCL_HASH_MAP_PUT FCL_KV_NAME_GEN(FCL, FCL_HASH_MAP_KEY_TYPE, FCL_HASH_MAP_VALUE_TYPE, hashmap_put)
-static inline FCL_Error FCL_HASH_MAP_PUT(FCL_HASH_MAP *hashmap, const FCL_HASH_MAP_KEY_TYPE *key, const FCL_HASH_MAP_VALUE_TYPE *val)
+static inline FCL_Error FCL_HASH_MAP_PUT(FCL_HASH_MAP *hashmap, FCL_HASH_MAP_KEY_TYPE *key, FCL_HASH_MAP_VALUE_TYPE *val)
 {
     size_t placeIndex = FCL_HASH_MAP_HASH(hashmap, key);
     size_t freeIndex = SIZE_MAX;
@@ -258,15 +278,16 @@ static inline FCL_Error FCL_HASH_MAP_PUT(FCL_HASH_MAP *hashmap, const FCL_HASH_M
     }
     finalIndex &= capacityBitMask;
 
-    FCL_memcpy(&hashmap->elements[finalIndex].key, key, sizeof(FCL_HASH_MAP_KEY_TYPE));
-    FCL_memcpy(&hashmap->elements[finalIndex].value, val, sizeof(FCL_HASH_MAP_VALUE_TYPE));
-
+    FCL_HASH_MAP_KEY_DESTROY_FUNC(&hashmap->elements[finalIndex].key);
+    FCL_HASH_MAP_VALUE_DESTROY_FUNC(&hashmap->elements[finalIndex].value);
+    FCL_HASH_MAP_KEY_COPY_FUNC(&hashmap->elements[finalIndex].key, key);
+    FCL_HASH_MAP_VALUE_COPY_FUNC(&hashmap->elements[finalIndex].value, val);
 
     bool isOccupied = false;
-    status = FCL_bitvector_get(hashmap->allocated, finalIndex, &isOccupied);
+    status = FCL_bitvector_get(&hashmap->allocated, finalIndex, &isOccupied);
     if (!isOccupied)
     {
-        status = FCL_bitvector_set(hashmap->allocated, finalIndex, true);
+        status = FCL_bitvector_set(&hashmap->allocated, finalIndex, true);
         hashmap->size++;
     }
 
@@ -281,7 +302,7 @@ static inline FCL_Error FCL_HASH_MAP_PUT(FCL_HASH_MAP *hashmap, const FCL_HASH_M
 }
 
 #define FCL_HASH_MAP_GET FCL_KV_NAME_GEN(FCL, FCL_HASH_MAP_KEY_TYPE, FCL_HASH_MAP_VALUE_TYPE, hashmap_get)
-static inline FCL_Error FCL_HASH_MAP_GET(FCL_HASH_MAP *hashmap, const FCL_HASH_MAP_KEY_TYPE *key, FCL_HASH_MAP_NODE **out)
+static inline FCL_Error FCL_HASH_MAP_GET(FCL_HASH_MAP *hashmap, FCL_HASH_MAP_KEY_TYPE *key, FCL_HASH_MAP_NODE **out)
 {
     if (key == NULL)
     {
@@ -295,7 +316,7 @@ static inline FCL_Error FCL_HASH_MAP_GET(FCL_HASH_MAP *hashmap, const FCL_HASH_M
 
     size_t finalIndex = placeIndex; 
     bool isOccupied = true;
-    FCL_bitvector_get(hashmap->allocated, finalIndex & capacityBitMask, &isOccupied);
+    FCL_bitvector_get(&hashmap->allocated, finalIndex & capacityBitMask, &isOccupied);
     if (status != FCL_OK)
     {
         return status;
@@ -309,7 +330,7 @@ static inline FCL_Error FCL_HASH_MAP_GET(FCL_HASH_MAP *hashmap, const FCL_HASH_M
             return FCL_OK;
         }
         finalIndex++;
-        status = FCL_bitvector_get(hashmap->allocated, finalIndex & capacityBitMask, &isOccupied);
+        status = FCL_bitvector_get(&hashmap->allocated, finalIndex & capacityBitMask, &isOccupied);
         if (status != FCL_OK)
         {
             return status;
@@ -320,11 +341,11 @@ static inline FCL_Error FCL_HASH_MAP_GET(FCL_HASH_MAP *hashmap, const FCL_HASH_M
 }
 
 #define FCL_HASH_MAP_REMOVE FCL_KV_NAME_GEN(FCL, FCL_HASH_MAP_KEY_TYPE, FCL_HASH_MAP_VALUE_TYPE, hashmap_remove)
-static inline FCL_Error FCL_HASH_MAP_REMOVE(FCL_HASH_MAP *hashmap, const FCL_HASH_MAP_KEY_TYPE *key)
+static inline FCL_Error FCL_HASH_MAP_REMOVE(FCL_HASH_MAP *hashmap, FCL_HASH_MAP_KEY_TYPE *key)
 {
     FCL_Error status = FCL_OK;
     FCL_HASH_MAP_NODE *node = NULL;
-    const uint64_t capacityBitMask = FCL_BIT_MASK_64(FCL_ctz(hashmap->capacity));
+    uint64_t capacityBitMask = FCL_BIT_MASK_64(FCL_ctz(hashmap->capacity));
     size_t freeIndexPrev = SIZE_MAX;
     size_t freeIndexNext = SIZE_MAX;
 
@@ -375,16 +396,22 @@ static inline FCL_Error FCL_HASH_MAP_REMOVE(FCL_HASH_MAP *hashmap, const FCL_HAS
         }
         if (candidateReplacementIndex != SIZE_MAX)
         {
-            FCL_memcpy( &hashmap->elements[emptyNodeIndex & capacityBitMask],
-                        &hashmap->elements[candidateReplacementIndex & capacityBitMask],
-                        sizeof(FCL_HASH_MAP_NODE));
+            size_t maskedEmptyIndex = emptyNodeIndex & capacityBitMask;
+            size_t maskedCandidateIndex = candidateReplacementIndex & capacityBitMask;
+            FCL_HASH_MAP_KEY_DESTROY_FUNC(&hashmap->elements[maskedEmptyIndex].key);
+            FCL_HASH_MAP_VALUE_DESTROY_FUNC(&hashmap->elements[maskedEmptyIndex].value);
+            FCL_HASH_MAP_KEY_COPY_FUNC(&hashmap->elements[maskedEmptyIndex].key, &hashmap->elements[maskedCandidateIndex].key);
+            FCL_HASH_MAP_VALUE_COPY_FUNC(&hashmap->elements[maskedEmptyIndex].value, &hashmap->elements[maskedCandidateIndex].value);
+
             emptyNodeIndex = candidateReplacementIndex;
             maxReplacementIndex = candidateReplacementIndex & capacityBitMask;
         }
-
     } while(candidateReplacementIndex != SIZE_MAX);
 
-    FCL_bitvector_set(hashmap->allocated, emptyNodeIndex & capacityBitMask, false);
+    FCL_HASH_MAP_KEY_DESTROY_FUNC(&hashmap->elements[emptyNodeIndex & capacityBitMask].key);
+    FCL_HASH_MAP_VALUE_DESTROY_FUNC(&hashmap->elements[emptyNodeIndex & capacityBitMask].value);
+    FCL_bitvector_set(&hashmap->allocated, emptyNodeIndex & capacityBitMask, false);
+
     hashmap->size--;
 
     return status;
@@ -404,7 +431,7 @@ static inline FCL_Error FCL_HASH_MAP_RESIZE(FCL_HASH_MAP *hashmap)
         return status;
     }
 
-    while (FCL_bitvector_get_next_set(hashmap->allocated, setIndex, &setIndex) == FCL_OK)
+    while (FCL_bitvector_get_next_set(&hashmap->allocated, setIndex, &setIndex) == FCL_OK)
     {
         FCL_HASH_MAP_NODE *elem = &hashmap->elements[setIndex];
         FCL_HASH_MAP_PUT(&newHashMap, &elem->key, &elem->value);
@@ -442,5 +469,9 @@ static inline FCL_Error FCL_HASH_MAP_RESIZE(FCL_HASH_MAP *hashmap)
 #undef FCL_HASH_MAP_VALUE_TYPE
 #undef FCL_HASH_MAP_HASH_FUNC
 #undef FCL_HASH_MAP_EQUALITY_FUNC
+#undef FCL_HASH_MAP_KEY_COPY_FUNC
+#undef FCL_HASH_MAP_VALUE_COPY_FUNC
+#undef FCL_HASH_MAP_KEY_DESTROY_FUNC
+#undef FCL_HASH_MAP_VALUE_DESTROY_FUNC
 
 #undef FCL_HASH_MAP_LOAD_FACTOR

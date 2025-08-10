@@ -6,8 +6,8 @@
 #include "stdbool.h"
 
 /* --- Custom hash/equality (constant hash => maximal collisions) --- */
-uint64_t FCL_custom_hash(const uint64_t *key) { (void)key; return 255ull; }
-bool FCL_custom_eq_func(const uint64_t *a, const uint64_t *b) { return *a == *b; }
+uint64_t FCL_custom_hash(uint64_t *key) { (void)key; return 255ull; }
+bool FCL_custom_eq_func(uint64_t *a, uint64_t *b) { return *a == *b; }
 
 /* Instantiate hashset for (uint64_t -> uint64_t) */
 #define FCL_HASH_SET_KEY_TYPE       uint64_t
@@ -218,7 +218,7 @@ static void test_destroy_resets_fields() {
     uint64_t k=1; hs_put(&map,&k);
     hs_destroy(&map);
     FCL_ASSERT(map.capacity == 0 && map.size == 0, FCL_ERROR_GENERIC);
-    FCL_ASSERT(map.allocated == NULL && map.elements == NULL, FCL_ERROR_GENERIC);
+    FCL_ASSERT(map.allocated.bits == NULL && map.elements == NULL, FCL_ERROR_GENERIC);
     printf("test_destroy_resets_fields passed.\n");
 }
 

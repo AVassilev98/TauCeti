@@ -1,8 +1,9 @@
 #pragma once
 
 #include "block-device.h"
+#include "FCL_string.h"
 
-typedef struct SuperBlock
+typedef struct Ext2SuperBlock
 {
     uint32_t numInodes;
     uint32_t numBlocks;
@@ -46,10 +47,9 @@ typedef struct SuperBlock
     uint32_t journalDev;
     uint32_t orphanNodeHeadIdx;
     uint32_t padding[6];
-    uint8_t  unused2[];
-} SuperBlock;
+} Ext2SuperBlock;
 
-typedef struct GroupDescriptorEntry
+typedef struct Ext2GroupDescriptorEntry
 {
     uint32_t blockUsageBitmapIdx;
     uint32_t inodeUsageBitmapIdx;
@@ -58,10 +58,10 @@ typedef struct GroupDescriptorEntry
     uint16_t numUnallocatedInodes;
     uint16_t numDirectories;
     uint16_t unused[7];
-} GroupDescriptorEntry;
+} Ext2GroupDescriptorEntry;
 
 
-typedef enum DirectoryEntryType : uint8_t
+typedef enum Ext2DirectoryEntryType : uint8_t
 {
     DIRECTORY_ENTRY_TYPE_UNKNOWN,
     DIRECTORY_ENTRY_TYPE_REGULAR,
@@ -71,22 +71,22 @@ typedef enum DirectoryEntryType : uint8_t
     DIRECTORY_ENTRY_TYPE_FIFO,
     DIRECTORY_ENTRY_TYPE_SOCKET,
     DIRECTORY_ENTRY_TYPE_SYMLINK,
-} DirectoryEntryType;
+} Ext2DirectoryEntryType;
 
-typedef struct DirectoryEntry
+typedef struct Ext2DirectoryEntry
 {
     uint32_t inode;
     uint16_t size;
     uint8_t  nameLen;
-    DirectoryEntryType  type;
+    Ext2DirectoryEntryType  type;
     char     name[];
-} DirectoryEntry;
+} Ext2DirectoryEntry;
 
 #define INODE_PERMISSION_MASK   0x01FF
 #define INODE_SPECIAL_MASK      0x0E00
 #define INODE_TYPE_MASK         0xF000
 
-typedef enum InodeTypeBitMask : uint16_t
+typedef enum Ext2InodeTypeBitMask : uint16_t
 {
     INODE_PERMISSION_OTHER_EXECUTE  = 0x001,
     INODE_PERMISSION_OTHER_WRITE    = 0x002,
@@ -109,12 +109,12 @@ typedef enum InodeTypeBitMask : uint16_t
     INODE_TYPE_REGULAR_FILE         = 0x8000,
     INODE_TYPE_SYMBOLIC_LINK        = 0xA000,
     INODE_TYPE_UNIX_SOCKET          = 0xC000,
-} InodeTypeBitMask;
+} Ext2InodeTypeBitMask;
 
 
-typedef struct Inode
+typedef struct Ext2Inode
 {
-    InodeTypeBitMask type;
+    Ext2InodeTypeBitMask type;
     uint16_t uid;
     uint32_t szLower;
     uint32_t lastAccessedTime;
@@ -134,19 +134,21 @@ typedef struct Inode
     uint32_t reserved[2];
     uint32_t blockAddress;
     uint32_t OsVal2[3];
-} Inode;
+} Ext2Inode;
 
 typedef struct Ext2FS
 {
     BlockDevice *pUnderlyingDev;
     uint8_t partitionIdx;
-    SuperBlock superBlock;
-    GroupDescriptorEntry *blockGroupDescriptorTable;
+    Ext2SuperBlock superBlock;
+    Ext2GroupDescriptorEntry *blockGroupDescriptorTable;
     uint32_t numBlockGroups;
 } Ext2FS;
 
 
 #define MAX_FILESYSTEMS 16;
-Ext2FS *createExt2FS(BlockDevice *bd, uint8_t partitionId);
+struct VFSSuperBlock *mountExt2FS(void *fsType, BlockDevice *bd, unsigned partitionId, void *data);
 
 TCStatus dumpExt2FS(Ext2FS *fs);
+
+extern struct VFSFileSystemType ext2FileSystemType;

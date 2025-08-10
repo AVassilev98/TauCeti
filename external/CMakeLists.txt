@@ -46,7 +46,7 @@ ExternalProject_Add(limine
     INSTALL_COMMAND   make install PREFIX=${EXTERNAL_PROJECT_INSTALL_DIR}/limine
     TEST_COMMAND      ""
     )
-set(limine_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/limine_pkg CACHE INTERNAL "")
+set(limine_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/limine CACHE INTERNAL "")
 set(LIMINE_BINARY ${CMAKE_CURRENT_SOURCE_DIR}/limine/limine CACHE INTERNAL "")
 
 # Set these otherwise CMake complains that the cross-compiler doesn't work

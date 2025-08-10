@@ -105,6 +105,10 @@ static TCStatus virtIOBlockDeviceInit(VirtIODevice *virtIODevice)
     return STATUS_OK;
 }
 
+static TCStatus virtIOBlockDeviceRead(VirtIODevice *device, size_t sectorIdx, uint8_t *buf, size_t numSectors);
+static TCStatus virtIOBlockDeviceWrite(VirtIODevice *device, size_t sectorIdx, uint8_t *buf, size_t numSectors);
+static TCStatus virtIOBlockDeviceFlush(VirtIODevice *device);
+
 static TCStatus virtIOPCIDeviceInit(VirtIODevice *virtIODevice, PCIDevice *pciDevice)
 {
     if (!virtIODevice || !pciDevice)
@@ -176,6 +180,19 @@ static TCStatus virtIOPCIDeviceInit(VirtIODevice *virtIODevice, PCIDevice *pciDe
 
     virtIODevice->commonConfig->deviceStatus = VIRTIO_DEVICE_STATUS_DRIVER_OK;
     MEMBAR();
+
+    MemoryDescriptor memDesc = (MemoryDescriptor){
+        .size = PAGE_SZ,
+        .alignment = PAGE_SZ,
+    };
+    CHECK_OR_RETURN_VAL(pAllocMemDescriptor(&memDesc) == STATUS_OK, STATUS_BAD_ALLOC, "Failed to allocate descriptor table memdesc\n");
+    uint8_t *buf = (uint8_t *)memDesc.virtualAddr;
+    *buf = 0xAB;
+    // virtIOBlockDeviceWrite(virtIODevice, 2096, buf, 1);
+    // virtIOBlockDeviceFlush(virtIODevice);
+
+    // virtIOBlockDeviceRead(virtIODevice, 2096, buf, 1);
+    // virtIOBlockDeviceFlush(virtIODevice);
 
     return STATUS_OK;
 }
@@ -345,7 +362,7 @@ static TCStatus virtIOBlockDeviceEnqueueRequest(VirtIODevice *device, size_t sec
     uint16_t descriptorIdxIt = descriptorIdx;
     queue->descriptorTable[descriptorIdxIt] = (VirtIODescriptor){
         .addr = (uint64_t)paddr(req),
-        .len = sizeof(VirtIOBlkReq),
+        .len = VIRTIO_BLK_REQ_HEADER_SIZE,
         .flags = VIRTQ_DESC_F_NEXT,
         .next = descriptorIdxIt + 1 
     };
@@ -366,7 +383,7 @@ static TCStatus virtIOBlockDeviceEnqueueRequest(VirtIODevice *device, size_t sec
 
     queue->descriptorTable[descriptorIdxIt] = (VirtIODescriptor){
         .addr = (uint64_t)paddr((uint8_t *)reqStatus),
-        .len = 1,
+        .len = VIRTIO_BLK_REQ_FOOTER_SIZE,
         .flags = VIRTQ_DESC_F_WRITE,
     };
 

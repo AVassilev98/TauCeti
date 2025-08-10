@@ -73,7 +73,17 @@
     } while (0)
 #define CHECK_OK_OR_BREAK(cond, ...) CHECK_OR_BREAK(cond == STATUS_OK, __VA_ARGS__)
 #define CHECK_OK_OR_CONTINUE(cond, ...) CHECK_OR_CONTINUE(cond == STATUS_OK, __VA_ARGS__)
-#define CHECK_OK_OR_GOTO(cond, label, ...) CHECK_OR_GOTO(cond == STATUS_OK, label, __VA_ARGS__)
+#define CHECK_OK_OR_GOTO(statusVar, expr, label, ...)    \
+    do {                                                 \
+        statusVar = expr;                                \
+        if (status != STATUS_OK) {                       \
+            printf("%s:%d (%s): ",                       \
+                   __FILE__, __LINE__, __func__);        \
+            printf(__VA_ARGS__);                         \
+            goto label;                                  \
+        }                                                \
+    } while (0)
+
 
 #define ASSERT(cond, errorCode) do {                                    \
     if (!(cond))                                                        \
@@ -113,4 +123,5 @@ typedef enum TCStatus
     STATUS_INVALID_STATE,
     STATUS_BAD_ALLOC,
     STATUS_RESOURCE_UNAVAILABLE,
+    STATUS_NOT_FOUND,
 } TCStatus;
