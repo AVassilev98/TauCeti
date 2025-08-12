@@ -143,7 +143,7 @@ static inline FCL_Error FCL_bitvector_set_range(FCL_BitVector *bitvector, size_t
     {
         bitvector->bits[preAlignElemIdx] |= preAlignMask;
         bitvector->bits[postAlignElemIdx] |= postAlignMask;
-        FCL_memset(&bitvector->bits[wholeElemIdx], CHAR_MAX, sizeof(uint64_t) * wholeElemCount);
+        FCL_memset(&bitvector->bits[wholeElemIdx], (char)UINT8_MAX, sizeof(uint64_t) * wholeElemCount);
     }
     else
     {
