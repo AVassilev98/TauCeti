@@ -22,17 +22,14 @@ set(QEMU_IMG ${CMAKE_CURRENT_BINARY_DIR}/qemu/qemu-img CACHE INTERNAL "")
 
 # TODO: Add proper cases for Linux ARM host and Mac x86 host
 if (NOT ${CMAKE_HOST_SYSTEM_NAME} MATCHES "Darwin")
-FetchContent_Populate(
+message(STATUS "Downloading and extracting riscv toolchain...")
+FetchContent_Declare(
     riscv-gnu-toolchain
     URL               https://github.com/riscv-collab/riscv-gnu-toolchain/releases/download/2024.09.03/riscv64-elf-ubuntu-22.04-gcc-nightly-2024.09.03-nightly.tar.gz #release-2024.09.03
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-    SOURCE_DIR        ${CMAKE_CURRENT_SOURCE_DIR}/riscv-gnu-toolchain
-    CONFIGURE_COMMAND ""
-    BUILD_COMMAND     ""
-    UPDATE_COMMAND    ""
-    INSTALL_COMMAND   ""
-    TEST_COMMAND      ""
-    )
+)
+FetchContent_MakeAvailable(riscv-gnu-toolchain)
+set(TOOLCHAIN_DIR ${riscv-gnu-toolchain_SOURCE_DIR}/bin CACHE INTERNAL "")
 endif()
 
 ExternalProject_Add(limine

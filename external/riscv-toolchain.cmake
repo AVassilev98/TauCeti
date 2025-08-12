@@ -6,7 +6,7 @@ message(STATUS "brew tap riscv-software-src/riscv")
 message(STATUS "brew install riscv-tools")
 set(RISCV_PREFIX /opt/homebrew/bin/ CACHE INTERNAL "")
 else()
-set(RISCV_PREFIX ${CMAKE_CURRENT_SOURCE_DIR}/riscv-gnu-toolchain/bin CACHE INTERNAL "")
+set(RISCV_PREFIX ${TOOLCHAIN_DIR} CACHE INTERNAL "")
 endif()
 
 # Set these otherwise CMake complains that the cross-compiler doesn't work
