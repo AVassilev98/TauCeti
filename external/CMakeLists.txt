@@ -20,6 +20,8 @@ ExternalProject_Add(qemu
 set(QEMU_BINARY ${CMAKE_CURRENT_BINARY_DIR}/qemu/qemu-system-riscv64 CACHE INTERNAL "")
 set(QEMU_IMG ${CMAKE_CURRENT_BINARY_DIR}/qemu/qemu-img CACHE INTERNAL "")
 
+# TODO: Add proper cases for Linux ARM host and Mac x86 host
+if (NOT ${CMAKE_HOST_SYSTEM_NAME} MATCHES "Darwin")
 FetchContent_Populate(
     riscv-gnu-toolchain
     URL               https://github.com/riscv-collab/riscv-gnu-toolchain/releases/download/2024.09.03/riscv64-elf-ubuntu-22.04-gcc-nightly-2024.09.03-nightly.tar.gz #release-2024.09.03
@@ -31,6 +33,7 @@ FetchContent_Populate(
     INSTALL_COMMAND   ""
     TEST_COMMAND      ""
     )
+endif()
 
 ExternalProject_Add(limine
     GIT_REPOSITORY    https://github.com/limine-bootloader/limine.git
@@ -48,13 +51,4 @@ ExternalProject_Add(limine
     )
 set(limine_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/limine CACHE INTERNAL "")
 set(LIMINE_BINARY ${CMAKE_CURRENT_SOURCE_DIR}/limine/limine CACHE INTERNAL "")
-
-# Set these otherwise CMake complains that the cross-compiler doesn't work
-set(CMAKE_C_COMPILER_WORKS 1 CACHE INTERNAL "")
-set(CMAKE_CXX_COMPILER_WORKS 1 CACHE INTERNAL "")
-
-set(CMAKE_SYSTEM_NAME Generic)
-set(CMAKE_C_COMPILER    ${riscv-gnu-toolchain_SOURCE_DIR}/bin/riscv64-unknown-elf-gcc CACHE FILEPATH "RISC-V C Compiler" FORCE)
-set(CMAKE_CXX_COMPILER  ${riscv-gnu-toolchain_SOURCE_DIR}/bin/riscv64-unknown-elf-g++ CACHE FILEPATH "RISC-V C++ Compiler" FORCE)
-set(CMAKE_ASM_COMPILER  ${riscv-gnu-toolchain_SOURCE_DIR}/bin/riscv64-unknown-elf-gcc CACHE FILEPATH "RISC-V Assembler" FORCE)
-set(CMAKE_LINKER        ${riscv-gnu-toolchain_SOURCE_DIR}/bin/riscv64-unknown-elf-ld CACHE FILEPATH "RISC-V Linker" FORCE)
+set(CMAKE_TOOLCHAIN_FILE ${CMAKE_CURRENT_SOURCE_DIR}/riscv-toolchain.cmake CACHE INTERNAL "")

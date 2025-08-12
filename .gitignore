@@ -59,4 +59,8 @@ relwithdebinfo/
 # vscode
 .vscode/
 .cache/
-external/
+
+# external dependencies
+external/limine/
+external/qemu/
+external/riscv-gnu-toolchain/

@@ -70,8 +70,9 @@ add_custom_target(TauCetiIso
     COMMAND mkdir -p ${CMAKE_BINARY_DIR}/iso_root/boot
     COMMAND mkdir -p ${CMAKE_BINARY_DIR}/iso_root/boot/limine
     COMMAND cp -v ${CMAKE_BINARY_DIR}/TauCeti ${CMAKE_BINARY_DIR}/iso_root/boot
+    COMMAND cp -v ${CMAKE_SOURCE_DIR}/bootcfg/background.png ${CMAKE_BINARY_DIR}/iso_root/boot/
+    
     COMMAND cp -v ${CMAKE_SOURCE_DIR}/bootcfg/limine.conf ${CMAKE_BINARY_DIR}/iso_root/boot/limine/
-
     COMMAND cp -v ${limine_SOURCE_DIR}/limine-uefi-cd.bin ${CMAKE_BINARY_DIR}/iso_root/boot/limine/
 
     COMMAND mkdir -p ${CMAKE_BINARY_DIR}/iso_root/EFI/BOOT
@@ -98,19 +99,19 @@ add_custom_target(always_rebuild_target ALL
     DEPENDS ${CMAKE_BINARY_DIR}/rootfs.img
 )
 
+if (${CMAKE_HOST_SYSTEM_NAME} MATCHES "Darwin")
+set (MKFS_SCRIPT ${CMAKE_SOURCE_DIR}/scripts/mkfs_mac.sh)
+else()
+set (MKFS_SCRIPT ${CMAKE_SOURCE_DIR}/scripts/mkfs.sh)
+endif()
+
 add_custom_command(
     OUTPUT ${CMAKE_BINARY_DIR}/rootfs.img
     COMMAND ${QEMU_IMG} create -f raw ${CMAKE_BINARY_DIR}/rootfs.img 64M
-    COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/mkfs.sh ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR}
+    COMMAND bash ${MKFS_SCRIPT} ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR}
     DEPENDS ${FILESYSTEM_HASH}
     DEPENDS qemu
     COMMENT  "Building rootfs.img"
-)
-
-add_custom_command(
-    OUTPUT ${CMAKE_BINARY_DIR}/iso_root/boot/background.png
-    DEPENDS TauCetiIso
-    COMMAND cp -v ${CMAKE_SOURCE_DIR}/bootcfg/background.png ${CMAKE_BINARY_DIR}/iso_root/boot/
 )
 
 add_custom_command(
@@ -132,26 +133,26 @@ SET(QEMU_CONFIG_FLAGS
         -m 128M
         CACHE INTERNAL "")
 
+set (BOOT_DEPENDENCIES
+    TauCetiIso
+    qemu
+    ${CMAKE_BINARY_DIR}/rootfs.img
+    ${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd
+)
+
+set (MACHINE_PARAMETERS
+    -drive if=pflash,unit=0,format=raw,file=${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd,readonly=on
+    -cdrom ${CMAKE_BINARY_DIR}/TauCeti.iso
+    -drive file=${CMAKE_BINARY_DIR}/rootfs.img,format=raw,if=virtio,snapshot=on
+)
 add_custom_target(Boot
     COMMAND echo "Launching Qemu"
-    COMMAND ${QEMU_BINARY} ${QEMU_CONFIG_FLAGS}
-        -drive if=pflash,unit=0,format=raw,file=${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd,readonly=on
-        -cdrom ${CMAKE_BINARY_DIR}/TauCeti.iso
-        -drive file=${CMAKE_BINARY_DIR}/rootfs.img,format=raw,if=virtio,snapshot=on
-    DEPENDS TauCetiIso qemu
-    DEPENDS ${CMAKE_BINARY_DIR}/rootfs.img
-    DEPENDS ${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd
-    DEPENDS ${CMAKE_BINARY_DIR}/iso_root/boot/background.png
+    COMMAND ${QEMU_BINARY} ${QEMU_CONFIG_FLAGS} ${MACHINE_PARAMETERS}
+    DEPENDS ${BOOT_DEPENDENCIES}
 )
 
 add_custom_target(Debug
-    COMMAND echo "Launching GDB Server"
-    COMMAND ${QEMU_BINARY} -s -S ${QEMU_CONFIG_FLAGS}
-        -drive if=pflash,unit=0,format=raw,file=${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd,readonly=on
-        -cdrom ${CMAKE_BINARY_DIR}/TauCeti.iso
-        -drive file=${CMAKE_BINARY_DIR}/rootfs.img,format=raw,if=virtio,snapshot=on
-    DEPENDS TauCetiIso qemu
-    DEPENDS ${CMAKE_BINARY_DIR}/rootfs.img
-    DEPENDS ${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd
-    DEPENDS ${CMAKE_BINARY_DIR}/iso_root/boot/background.png
+    COMMAND echo "Launching QEMU GDB Server"
+    COMMAND ${QEMU_BINARY} -s -S ${QEMU_CONFIG_FLAGS} ${MACHINE_PARAMETERS}
+    DEPENDS ${BOOT_DEPENDENCIES}
 )
