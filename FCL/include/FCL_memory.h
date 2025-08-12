@@ -5,7 +5,7 @@
 #include "stddef.h"
 #include "stdint.h"
 
-#if defined(__x86_64__)
+#if defined(__x86_64__) || defined(__aarch64__)
 #include "string.h"
 #endif
 
@@ -30,7 +30,7 @@ static inline void *FCL_memcpy(void *restrict dst, const void *restrict src, con
         src++;
     }
     return dst;
-#elif defined(__x86_64__)
+#elif defined(__x86_64__) || defined(__aarch64__)
     return memcpy(dst, src, numBytes);
 #else
     FCL_ASSERT(0, FCL_ERROR_NOT_SUPPORTED);
@@ -68,7 +68,7 @@ static inline void *FCL_memset(void *restrict arr, char c, size_t numBytes)
     }
 
     return arr;
-#elif defined(__x86_64__)
+#elif defined(__x86_64__) || defined(__aarch64__)
     return memset(arr, c, numBytes);
 #else
     FCL_ASSERT(0, FCL_ERROR_NOT_SUPPORTED);
@@ -93,7 +93,7 @@ static inline bool FCL_memcmp(const void *restrict a, const void *restrict b, si
         b++;
     }
     return true;
-#elif defined(__x86_64__)
+#elif defined(__x86_64__) || defined(__aarch64__)
     return !memcmp(a, b, num_bytes);
 #else
     FCL_ASSERT(0, FCL_ERROR_NOT_SUPPORTED);

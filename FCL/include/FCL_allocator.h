@@ -57,11 +57,11 @@ void FCL_ALLOCATOR_BIND(FCL_ALLOCATOR_CONTEXT_TYPE *context, FCL_Allocator *out)
     *out = (FCL_Allocator)
     {
         .context = context,
-        .FCL_allocator_malloc = FCL_ALLOCATOR_MALLOC,
-        .FCL_allocator_free = FCL_ALLOCATOR_FREE,
-        .FCL_allocator_realloc = FCL_ALLOCATOR_REALLOC,
-        .FCL_allocator_clear = FCL_ALLOCATOR_CLEAR,
-        .FCL_allocator_destroy = FCL_ALLOCATOR_DESTROY,
+        .FCL_allocator_malloc = (void *(*)(void *, size_t))FCL_ALLOCATOR_MALLOC,
+        .FCL_allocator_free = (void (*)(void *, void *))FCL_ALLOCATOR_FREE,
+        .FCL_allocator_realloc = (void *(*)(void *, void *, unsigned long))FCL_ALLOCATOR_REALLOC,
+        .FCL_allocator_clear = (FCL_Error (*)(void *))FCL_ALLOCATOR_CLEAR,
+        .FCL_allocator_destroy = (FCL_Error (*)(void *))FCL_ALLOCATOR_DESTROY,
     };
 }
 #undef FCL_ALLOCATOR_BIND

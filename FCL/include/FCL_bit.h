@@ -45,10 +45,8 @@ static inline uint64_t FCL_clz(uint64_t val)
         : "=r" (leadingBits)
         : "r" (val));
         return leadingBits;
-    // #elif defined(__x86_64__)
     #else
         if (val == 0) { return 64; }
         return __builtin_clzll(val);
-    // FCL_ASSERT(0, FCL_ERROR_NOT_SUPPORTED);
     #endif
 }

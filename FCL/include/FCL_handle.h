@@ -75,12 +75,14 @@ static inline FCL_Error FCL_HANDLE_NODE_SET(FCL_HANDLE_NODE *pArray, FCL_HANDLE 
 static inline FCL_Error FCL_HANDLE_NODE_INVALIDATE_ALL_HANDLES(FCL_HANDLE_NODE *node)
 {
     node->generation++;
+    return FCL_OK;
 }
 
 #define FCL_HANDLE_NODE_RESET_GEN FCL_NAME_GEN(FCL, FCL_HANDLE_TYPE, handle_nodes_reset)
 static inline FCL_Error FCL_HANDLE_NODE_RESET_GEN(FCL_HANDLE_NODE *node)
 {
     node->generation = FCL_HANDLE_INITIAL_GENERATION;
+    return FCL_OK;
 }
 
 
