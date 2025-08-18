@@ -11,7 +11,7 @@ ExternalProject_Add(qemu
     UPDATE_DISCONNECTED TRUE
     SOURCE_DIR        ${CMAKE_CURRENT_SOURCE_DIR}/qemu
     BINARY_DIR        ${CMAKE_CURRENT_BINARY_DIR}/qemu
-    CONFIGURE_COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/qemu/configure --target-list=riscv64-softmmu --enable-debug
+    CONFIGURE_COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/qemu/configure --target-list=riscv64-softmmu --enable-debug --enable-gtk
     BUILD_COMMAND     make -j${NUM_PROCS}
     UPDATE_COMMAND    "" # Don't update each build
     INSTALL_COMMAND   ""

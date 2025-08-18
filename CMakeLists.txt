@@ -130,6 +130,7 @@ SET(QEMU_CONFIG_FLAGS
         -device usb-mouse
         -device bochs-display
         -serial mon:stdio
+        -display gtk
         -m 128M
         CACHE INTERNAL "")
 
