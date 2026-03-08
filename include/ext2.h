@@ -2,6 +2,7 @@
 
 #include "block-device.h"
 #include "FCL_string.h"
+#include "vfs.h"
 
 typedef struct Ext2SuperBlock
 {
@@ -147,8 +148,10 @@ typedef struct Ext2FS
 
 
 #define MAX_FILESYSTEMS 16;
-struct VFSSuperBlock *mountExt2FS(void *fsType, BlockDevice *bd, unsigned partitionId, void *data);
+struct VFSSuperBlock *mountExt2FS(struct VFSFileSystemType *fsType, BlockDevice *bd, unsigned partitionId, void *data);
 
 TCStatus dumpExt2FS(Ext2FS *fs);
+TCStatus readExt2Inodes(Ext2FS *fs, uint32_t *inodes, Ext2Inode *out, size_t inodeCount);
+TCStatus ext2FillVfsInode(Ext2FS *ext2, Ext2Inode *ext2Inode, uint32_t inodeNum, VFSInode *vfsInode, VFSSuperBlock *sb);
 
 extern struct VFSFileSystemType ext2FileSystemType;

@@ -7,6 +7,60 @@
 
 #define VFS_INODE_NAME_MAXSIZE 256
 
+// Type definitions
+typedef int64_t loff_t;
+typedef int64_t ssize_t;
+typedef uint32_t fmode_t;
+typedef uint64_t umode_t;
+typedef uint32_t mode_t;
+typedef uint32_t uid_t;
+typedef uint32_t gid_t;
+typedef uint32_t dev_t;
+
+// File mode flags
+#define FMODE_READ      0x1
+#define FMODE_WRITE     0x2
+#define FMODE_EXEC      0x4
+
+// File flags (for open)
+#define O_RDONLY        0x0000
+#define O_WRONLY        0x0001
+#define O_RDWR          0x0002
+#define O_CREAT         0x0100
+#define O_EXCL          0x0200
+#define O_TRUNC         0x0400
+#define O_APPEND        0x0800
+#define O_NONBLOCK      0x1000
+#define O_DIRECTORY     0x10000
+
+// Seek whence values
+#define SEEK_SET        0
+#define SEEK_CUR        1
+#define SEEK_END        2
+
+// File descriptor flags
+#define FD_CLOEXEC      1
+
+// Maximum open files per process
+#define VFS_MAX_OPEN_FILES 1024
+
+// stat structure for file metadata
+struct stat {
+    dev_t     st_dev;     // Device ID
+    uint64_t  st_ino;     // Inode number
+    mode_t    st_mode;    // File type and mode
+    uint32_t  st_nlink;   // Number of hard links
+    uid_t     st_uid;     // User ID of owner
+    gid_t     st_gid;     // Group ID of owner
+    dev_t     st_rdev;    // Device ID (if special file)
+    uint64_t  st_size;    // Total size in bytes
+    uint64_t  st_atime;   // Last access time
+    uint64_t  st_mtime;   // Last modification time
+    uint64_t  st_ctime;   // Last status change time
+    uint64_t  st_blksize; // Block size for filesystem I/O
+    uint64_t  st_blocks;  // Number of 512B blocks allocated
+};
+
 typedef struct VFSSuperBlock {
     void *underlying;
     const struct VFSSuperBlockOpTable *ops;
@@ -30,8 +84,26 @@ typedef struct VFSSuperBlockOpTable
 } VFSSuperBlockOpTable;
 
 typedef struct VFSInode {
-    void *underlying;
-    const struct VFSInodeOpTable *ops;
+    void *underlying;                   // Filesystem-specific inode data
+    const struct VFSInodeOpTable *ops;  // Inode operations
+    const struct VFSFileOpTable *fops;  // Default file operations
+
+    // Inode metadata
+    unsigned long ino;                  // Inode number
+    umode_t mode;                       // File type and permissions
+    uid_t uid;                          // Owner user ID
+    gid_t gid;                          // Owner group ID
+    uint64_t size;                      // File size in bytes
+    unsigned int nlink;                 // Hard link count
+    dev_t rdev;                         // Device number (for special files)
+
+    // Timestamps (seconds since epoch)
+    uint64_t atime;                     // Last access time
+    uint64_t mtime;                     // Last modification time
+    uint64_t ctime;                     // Last status change time
+
+    VFSSuperBlock *sb;                  // Associated superblock
+    void *private_data;                 // Filesystem-specific private data
 } VFSInode;
 
 typedef struct VFSDEntryMetadata
@@ -65,8 +137,6 @@ typedef struct VFSDEntry {
 #define S_IWOTH     0x00002  // others write
 #define S_IXOTH     0x00001  // others execute
 
-typedef uint64_t umode_t;
-
 typedef struct VFSInodeOpTable
 {
     int (*create) (VFSInode *, VFSDEntry *, umode_t, bool);
@@ -92,8 +162,40 @@ typedef struct VFSMountpoint
     VFSSuperBlock *sb;
 } VFSMountpoint;
 
+// Forward declarations for VFSFile operations
+typedef int (*filldir_t)(void *, const char *, int, loff_t, uint64_t, unsigned);
+struct VFSFile;
+
+typedef struct VFSFileOpTable {
+    // Basic I/O
+    ssize_t (*read)(struct VFSFile *, char *buf, size_t count, loff_t *pos);
+    ssize_t (*write)(struct VFSFile *, const char *buf, size_t count, loff_t *pos);
+
+    // Directory operations
+    int (*readdir)(struct VFSFile *, void *dirent, filldir_t filldir);
+
+    // File positioning
+    loff_t (*llseek)(struct VFSFile *, loff_t offset, int whence);
+
+    // Control operations
+    int (*ioctl)(struct VFSFile *, unsigned int cmd, unsigned long arg);
+    int (*open)(VFSInode *, struct VFSFile *);
+    int (*release)(VFSInode *, struct VFSFile *);
+    int (*flush)(struct VFSFile *, void *id);
+    int (*fsync)(struct VFSFile *, VFSDEntry *, int datasync);
+} VFSFileOpTable;
+
 typedef struct VFSFile {
-    
+    VFSDEntry *dentry;              // Associated directory entry
+    VFSInode *inode;                // Cached inode pointer
+    const VFSFileOpTable *ops;      // File operations
+
+    loff_t position;                // Current file position
+    unsigned int flags;             // O_RDONLY, O_WRONLY, O_RDWR, etc.
+    fmode_t mode;                   // FMODE_READ, FMODE_WRITE
+
+    void *private_data;             // Filesystem-specific data
+    unsigned int refcount;          // Reference count
 } VFSFile;
 
 
@@ -145,4 +247,95 @@ typedef struct VFSContext
     FCL_VFSDEntryMetadata_VFSDEntry_LRU dEntryCache;
 } VFSContext;
 
+// File descriptor structures
+typedef struct VFSFileDescriptor {
+    VFSFile *file;
+    int flags;              // FD_CLOEXEC, etc.
+} VFSFileDescriptor;
+
+typedef struct VFSFileDescriptorTable {
+    VFSFileDescriptor **fds;
+    size_t max_fds;
+    size_t next_fd;
+} VFSFileDescriptorTable;
+
+// Path structure for path resolution
+typedef struct VFSPath {
+    VFSDEntry *dentry;
+    VFSMountpoint *mnt;
+} VFSPath;
+
+// ====================
+// VFS Core API
+// ====================
+
+// Context management
+VFSContext *getVFSContext(void);
+TCStatus initializeVFSContext(FCL_Allocator *allocator);
+
+// Filesystem registration
+TCStatus registerFS(VFSContext *context, VFSFileSystemType *fileSystemType);
+
+// Mount/unmount operations
+TCStatus vfsMount(const char *source, const char *target, const char *fstype,
+                  unsigned long mountflags, void *data);
+TCStatus vfsUmount(const char *target, int flags);
+
+// DEntry operations
 VFSDEntry *createMountDEntry(VFSInode *);
+VFSDEntry *vfsDEntryLookup(VFSDEntry *parent, const char *name);
+void vfsDEntryGet(VFSDEntry *dentry);
+void vfsDEntryPut(VFSDEntry *dentry);
+
+// Inode operations
+VFSInode *vfsInodeAlloc(VFSSuperBlock *sb);
+void vfsInodeFree(VFSInode *inode);
+TCStatus vfsInodeInit(VFSInode *inode, VFSSuperBlock *sb, umode_t mode);
+
+// Path resolution
+TCStatus vfsPathLookup(const char *pathname, unsigned int flags, VFSPath *result);
+TCStatus vfsPathWalk(const char *pathname, VFSDEntry *root, VFSDEntry **result);
+
+// File operations
+VFSFile *vfsFileAlloc(void);
+void vfsFileFree(VFSFile *file);
+TCStatus vfsFileOpen(VFSFile *file, VFSDEntry *dentry, unsigned int flags);
+TCStatus vfsFileClose(VFSFile *file);
+
+// ====================
+// System Call Interface
+// ====================
+
+// File descriptor operations
+TCStatus vfsFdTableInit(VFSFileDescriptorTable *table);
+void vfsFdTableDestroy(VFSFileDescriptorTable *table);
+int vfsFdAlloc(VFSFileDescriptorTable *table, VFSFile *file, int flags);
+VFSFile *vfsFdGetFile(VFSFileDescriptorTable *table, int fd);
+TCStatus vfsFdClose(VFSFileDescriptorTable *table, int fd);
+
+// POSIX-like system calls
+int vfsOpen(const char *pathname, int flags, mode_t mode);
+ssize_t vfsRead(int fd, void *buf, size_t count);
+ssize_t vfsWrite(int fd, const void *buf, size_t count);
+int vfsClose(int fd);
+loff_t vfsLseek(int fd, loff_t offset, int whence);
+
+// Directory operations
+int vfsMkdir(const char *pathname, mode_t mode);
+int vfsRmdir(const char *pathname);
+int vfsReaddir(int fd, void *dirent, filldir_t filldir);
+
+// File metadata operations
+int vfsStat(const char *pathname, struct stat *statbuf);
+int vfsFstat(int fd, struct stat *statbuf);
+
+// Link operations
+int vfsLink(const char *oldpath, const char *newpath);
+int vfsUnlink(const char *pathname);
+int vfsSymlink(const char *target, const char *linkpath);
+int vfsReadlink(const char *pathname, char *buf, size_t bufsiz);
+int vfsRename(const char *oldpath, const char *newpath);
+
+// Utility functions
+TCStatus vfsSync(void);
+TCStatus vfsSyncFS(VFSSuperBlock *sb);

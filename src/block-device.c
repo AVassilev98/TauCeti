@@ -4,6 +4,7 @@
 #include "utils.h"
 #include "virtio.h"
 #include "ext2.h"
+#include "vfs_test.h"
 
 BlockDeviceGroup s_deviceGroup;
 
@@ -79,7 +80,8 @@ TCStatus blockDeviceGroupInitialize()
             switch (partitionEntry->partitionType)
             {
                 case MBR_PARTITION_TYPE_LINUX:
-                    CHECK_OR_CONTINUE(mountExt2FS(NULL, blockDevice, i, NULL) != NULL, "Failed to initialize EXT2 FS\n");
+                    VFSSuperBlock *sb = mountExt2FS(NULL, blockDevice, i, NULL);
+                    vfs_simple_test(sb);
                     break;
                 default:
                     break;

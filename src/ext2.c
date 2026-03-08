@@ -10,17 +10,239 @@
 #define EXT2_SUPERBLOCK_SECTOR_IDX 2
 #define EXT2_MAGIC_NUMBER 0xef53
 
+// Forward declarations for VFS operations
+static VFSInode *ext2AllocInode(VFSSuperBlock *sb);
+static void ext2FreeInode(VFSInode *inode);
+static void ext2DestroyInode(VFSInode *inode);
+static int ext2WriteInode(VFSInode *inode);
+static void ext2DirtyInode(VFSInode *inode, int flags);
+
+static VFSDEntry *ext2Lookup(VFSInode *dir, VFSDEntry *dentry, unsigned int flags);
+static int ext2Create(VFSInode *dir, VFSDEntry *dentry, umode_t mode, bool excl);
+static VFSDEntry *ext2Mkdir(VFSInode *dir, VFSDEntry *dentry, umode_t mode);
+
+static ssize_t ext2FileRead(VFSFile *file, char *buf, size_t count, loff_t *pos);
+static ssize_t ext2FileWrite(VFSFile *file, const char *buf, size_t count, loff_t *pos);
+static int ext2FileOpen(VFSInode *inode, VFSFile *file);
+static int ext2FileRelease(VFSInode *inode, VFSFile *file);
+
+static int ext2DirOpen(VFSInode *inode, VFSFile *file);
+static int ext2ReadDir(VFSFile *file, void *dirent, filldir_t filldir);
+
+// Forward declarations for helper functions
+VFSInode *allocExt2Inode(struct VFSSuperBlock *sb);
+TCStatus ext2FillVfsInode(Ext2FS *ext2, Ext2Inode *ext2Inode, uint32_t inodeNum, VFSInode *vfsInode, VFSSuperBlock *sb);
+TCStatus readExt2Inodes(Ext2FS *fs, uint32_t *inodes, Ext2Inode *out, size_t inodeCount);
+TCStatus readExt2BlockBlocking(Ext2FS *fs, uint8_t *block, size_t blockIdx, size_t numBlocks);
+static inline size_t blockSize(Ext2FS *fs);
+static TCStatus allocateStagingBuffer(Ext2FS *fs, MemoryDescriptor *out, size_t numSectors);
+
+// Operation tables
+static const VFSSuperBlockOpTable ext2SuperBlockOps = {
+    .allocInode = ext2AllocInode,
+    .freeInode = ext2FreeInode,
+    .destroyInode = ext2DestroyInode,
+    .writeInode = ext2WriteInode,
+    .dirtyInode = ext2DirtyInode,
+};
+
+static const VFSInodeOpTable ext2InodeOps = {
+    .lookup = ext2Lookup,
+    .create = ext2Create,
+    .mkdir = ext2Mkdir,
+    .link = NULL,
+    .unlink = NULL,
+    .symlink = NULL,
+    .rmdir = NULL,
+    .rename = NULL,
+    .readlink = NULL,
+    .permission = NULL,
+};
+
+static const VFSFileOpTable ext2FileOps = {
+    .read = ext2FileRead,
+    .write = ext2FileWrite,
+    .llseek = NULL,  // Use default
+    .open = ext2FileOpen,
+    .release = ext2FileRelease,
+    .readdir = NULL,
+    .ioctl = NULL,
+    .flush = NULL,
+    .fsync = NULL,
+};
+
+static const VFSFileOpTable ext2DirOps = {
+    .read = NULL,
+    .write = NULL,
+    .llseek = NULL,
+    .open = ext2DirOpen,
+    .release = ext2FileRelease,
+    .readdir = ext2ReadDir,
+    .ioctl = NULL,
+    .flush = NULL,
+    .fsync = NULL,
+};
+
+// ====================
+// VFS Operation Implementations
+// ====================
+
+static VFSInode *ext2AllocInode(VFSSuperBlock *sb)
+{
+    return allocExt2Inode(sb);
+}
+
+static void ext2FreeInode(VFSInode *inode)
+{
+    if (inode) {
+        if (inode->underlying) {
+            vfree(inode->underlying);
+        }
+        vfree(inode);
+    }
+}
+
+static void ext2DestroyInode(VFSInode *inode)
+{
+    ext2FreeInode(inode);
+}
+
+static int ext2WriteInode(VFSInode *inode)
+{
+    // TODO: Write inode back to disk
+    return 0;
+}
+
+static void ext2DirtyInode(VFSInode *inode, int flags)
+{
+    // TODO: Mark inode as dirty
+}
+
+static VFSDEntry *ext2Lookup(VFSInode *dir, VFSDEntry *dentry, unsigned int flags)
+{
+    // TODO: Implement directory lookup
+    // For now, return NULL (not found)
+    return NULL;
+}
+
+static int ext2Create(VFSInode *dir, VFSDEntry *dentry, umode_t mode, bool excl)
+{
+    // TODO: Implement file creation
+    return -1;
+}
+
+static VFSDEntry *ext2Mkdir(VFSInode *dir, VFSDEntry *dentry, umode_t mode)
+{
+    // TODO: Implement directory creation
+    return NULL;
+}
+
+static ssize_t ext2FileRead(VFSFile *file, char *buf, size_t count, loff_t *pos)
+{
+    if (!file || !file->inode || !file->inode->underlying) {
+        return -1;
+    }
+
+    Ext2Inode *inode = (Ext2Inode *)file->inode->underlying;
+    VFSSuperBlock *sb = file->inode->sb;
+    Ext2FS *fs = (Ext2FS *)sb->underlying;
+
+    loff_t offset = *pos;
+    if (offset >= file->inode->size) {
+        return 0; // EOF
+    }
+
+    size_t to_read = count;
+    if (offset + to_read > file->inode->size) {
+        to_read = file->inode->size - offset;
+    }
+
+    size_t bytes_read = 0;
+    size_t block_size = blockSize(fs);
+
+    MemoryDescriptor stagingBuffer = {};
+    if (allocateStagingBuffer(fs, &stagingBuffer, 1) != STATUS_OK) {
+        return -1;
+    }
+
+    while (bytes_read < to_read) {
+        size_t block_idx = (offset + bytes_read) / block_size;
+        size_t block_offset = (offset + bytes_read) % block_size;
+        size_t chunk_size = block_size - block_offset;
+
+        if (chunk_size > to_read - bytes_read) {
+            chunk_size = to_read - bytes_read;
+        }
+
+        // Only support direct blocks for now
+        if (block_idx >= 12) {
+            break;
+        }
+
+        if (readExt2BlockBlocking(fs, (uint8_t *)stagingBuffer.virtualAddr,
+                                   inode->blockIdx[block_idx], 1) != STATUS_OK) {
+            break;
+        }
+
+        FCL_memcpy(buf + bytes_read,
+                   (uint8_t *)stagingBuffer.virtualAddr + block_offset,
+                   chunk_size);
+        bytes_read += chunk_size;
+    }
+
+    pFreeMemDescriptor(&stagingBuffer);
+    *pos = offset + bytes_read;
+
+    return bytes_read;
+}
+
+static ssize_t ext2FileWrite(VFSFile *file, const char *buf, size_t count, loff_t *pos)
+{
+    // TODO: Implement file writing
+    return -1;
+}
+
+static int ext2FileOpen(VFSInode *inode, VFSFile *file)
+{
+    // Nothing special needed for open
+    return 0;
+}
+
+static int ext2FileRelease(VFSInode *inode, VFSFile *file)
+{
+    // Nothing special needed for release
+    return 0;
+}
+
+static int ext2DirOpen(VFSInode *inode, VFSFile *file)
+{
+    // Nothing special needed for directory open
+    return 0;
+}
+
+static int ext2ReadDir(VFSFile *file, void *dirent, filldir_t filldir)
+{
+    // TODO: Implement directory reading
+    return -1;
+}
+
 static void killExt2FS(struct VFSSuperBlock *sb)
 {
-
+    if (sb && sb->underlying) {
+        Ext2FS *fs = (Ext2FS *)sb->underlying;
+        if (fs->blockGroupDescriptorTable) {
+            vfree(fs->blockGroupDescriptorTable);
+        }
+        vfree(fs);
+    }
 }
 
 static const FCL_StringView ext2FSFclStr = FCL_STRING_VIEW("EXT2");
 
-struct VFSSuperBlock *mountExt2FS(void *fsType, BlockDevice *bd, unsigned partitionId, void *data);
+struct VFSSuperBlock *mountExt2FS(struct VFSFileSystemType *fsType, BlockDevice *bd, unsigned partitionId, void *data);
 
 struct VFSFileSystemType ext2FileSystemType = {
-    .mount = NULL,
+    .mount = mountExt2FS,
     .kill_sb = killExt2FS,
     .name = &ext2FSFclStr
 };
@@ -191,12 +413,36 @@ TCStatus dumpExt2FS(Ext2FS *fs)
     return STATUS_OK;
 }
 
-TCStatus ext2FillVfsInode(Ext2FS *ext2, Ext2Inode *inode, VFSInode *out)
+TCStatus ext2FillVfsInode(Ext2FS *ext2, Ext2Inode *ext2Inode, uint32_t inodeNum, VFSInode *vfsInode, VFSSuperBlock *sb)
 {
-    *out = (VFSInode){
-        .underlying = inode,
-        .ops = NULL
-    };
+    vfsInode->underlying = ext2Inode;
+    vfsInode->ops = &ext2InodeOps;
+    vfsInode->sb = sb;
+
+    vfsInode->ino = inodeNum;
+    vfsInode->mode = ext2Inode->type & (INODE_PERMISSION_MASK | INODE_SPECIAL_MASK);
+    vfsInode->uid = ext2Inode->uid;
+    vfsInode->gid = ext2Inode->groupId;
+    vfsInode->size = ext2Inode->szLower;
+    vfsInode->nlink = ext2Inode->numHardLinks;
+    vfsInode->rdev = 0;
+
+    vfsInode->atime = ext2Inode->lastAccessedTime;
+    vfsInode->mtime = ext2Inode->lastModified;
+    vfsInode->ctime = ext2Inode->creationTime;
+
+    // Set appropriate file ops based on type
+    if ((ext2Inode->type & INODE_TYPE_MASK) == INODE_TYPE_DIRECTORY) {
+        vfsInode->fops = &ext2DirOps;
+        vfsInode->mode |= S_IFDIR;
+    } else if ((ext2Inode->type & INODE_TYPE_MASK) == INODE_TYPE_REGULAR_FILE) {
+        vfsInode->fops = &ext2FileOps;
+        vfsInode->mode |= S_IFREG;
+    } else {
+        vfsInode->fops = &ext2FileOps;
+    }
+
+    vfsInode->private_data = NULL;
 
     return STATUS_OK;
 }
@@ -247,14 +493,14 @@ VFSInode *allocExt2Inode(struct VFSSuperBlock *sb)
         goto cleanup;
     }
     CHECK_OK_OR_GOTO(status, readExt2Inodes(ext2, (uint32_t *)&freeInodeIdx, ext2Inode, 1), cleanup, "Failed to read Ext2Inodes");
-    
+
     VFSInode *vfsInode = vmalloc(sizeof(VFSInode));
     if (vfsInode == NULL)
     {
         status = STATUS_BAD_ALLOC;
         goto cleanup;
     }
-    CHECK_OK_OR_GOTO(status, ext2FillVfsInode(ext2, ext2Inode, vfsInode), cleanup, "Failed to fill VFS Inode");
+    CHECK_OK_OR_GOTO(status, ext2FillVfsInode(ext2, ext2Inode, freeInodeIdx, vfsInode, sb), cleanup, "Failed to fill VFS Inode");
 
     foundInode = vfsInode;
 
@@ -281,7 +527,7 @@ cleanup:
     // int (*writeInode) (struct VFSInode *);
 // };
 
-struct VFSSuperBlock *mountExt2FS(void *fsType, BlockDevice *bd, unsigned partitionId, void *data)
+struct VFSSuperBlock *mountExt2FS(struct VFSFileSystemType *fsType, BlockDevice *bd, unsigned partitionId, void *data)
 {
     size_t startLBA = bd->mbr.partitions[partitionId].startLBA;
     BlockDeviceGeometry geometry = {};
@@ -327,12 +573,27 @@ struct VFSSuperBlock *mountExt2FS(void *fsType, BlockDevice *bd, unsigned partit
     
 
     *vfsSb = (VFSSuperBlock){
-        .ops = NULL,
+        .ops = &ext2SuperBlockOps,
         .underlying = fs,
     };
 
-    VFSInode *inode = allocExt2Inode(vfsSb);
-    inode->ops = NULL;
+    // Read root inode (inode 2 in ext2)
+    uint32_t rootInodeNum = EXT2_ROOT_INODE_IDX;
+    Ext2Inode *rootExt2Inode = vmalloc(sizeof(Ext2Inode));
+    CHECK_OR_RETURN_VAL(rootExt2Inode != NULL, NULL, "Failed to allocate root inode\n");
+
+    CHECK_OR_RETURN_VAL(readExt2Inodes(fs, &rootInodeNum, rootExt2Inode, 1) == STATUS_OK,
+                        NULL, "Failed to read root inode\n");
+
+    VFSInode *rootInode = vmalloc(sizeof(VFSInode));
+    CHECK_OR_RETURN_VAL(rootInode != NULL, NULL, "Failed to allocate root VFS inode\n");
+
+    CHECK_OR_RETURN_VAL(ext2FillVfsInode(fs, rootExt2Inode, rootInodeNum, rootInode, vfsSb) == STATUS_OK,
+                        NULL, "Failed to fill root VFS inode\n");
+
+    printf("Ext2 filesystem mounted successfully\n");
+    printf("  Root inode: %lu, mode: 0x%lx, size: %lu bytes\n",
+           rootInode->ino, rootInode->mode, rootInode->size);
 
     dumpExt2FS(fs);
     return vfsSb;

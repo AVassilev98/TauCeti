@@ -36,7 +36,10 @@ add_executable(TauCeti
     src/process.c
     src/virtio.c
     src/block-device.c
+    src/vfs.c
     src/ext2.c
+    src/vfs_test.c
+    src/ext2_loader.c
 )
 
 add_dependencies(TauCeti
@@ -62,6 +65,7 @@ target_compile_options(TauCeti PRIVATE
 target_link_options(TauCeti
     PRIVATE -O0 -z max-page-size=4096 -fno-pic -no-pie -ffreestanding -fno-stack-protector -nostdlib -mcmodel=medany -T ${CMAKE_SOURCE_DIR}/src/kernel.lds
 )
+target_link_libraries(TauCeti PRIVATE gcc)
 set_target_properties(TauCeti PROPERTIES LINK_DEPENDS ${CMAKE_SOURCE_DIR}/src/kernel.lds)
 
 add_custom_target(TauCetiIso

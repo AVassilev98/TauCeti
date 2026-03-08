@@ -60,3 +60,580 @@ error:
 
     return NULL;
 }
+
+// ====================
+// DEntry Operations
+// ====================
+
+void vfsDEntryGet(VFSDEntry *dentry)
+{
+    if (dentry) {
+        dentry->refcnt++;
+    }
+}
+
+void vfsDEntryPut(VFSDEntry *dentry)
+{
+    if (dentry && dentry->refcnt > 0) {
+        dentry->refcnt--;
+        if (dentry->refcnt == 0) {
+            // DEntry will be evicted by LRU cache when needed
+        }
+    }
+}
+
+VFSDEntry *vfsDEntryLookup(VFSDEntry *parent, const char *name)
+{
+    if (!parent || !parent->inode || !parent->inode->ops || !parent->inode->ops->lookup) {
+        return NULL;
+    }
+
+    // Create a temporary dentry for lookup
+    VFSDEntry temp = {
+        .parent = parent,
+        .name = NULL,
+        .inode = NULL,
+        .refcnt = 0
+    };
+
+    return parent->inode->ops->lookup(parent->inode, &temp, 0);
+}
+
+// ====================
+// Inode Operations
+// ====================
+
+VFSInode *vfsInodeAlloc(VFSSuperBlock *sb)
+{
+    if (!sb || !sb->ops || !sb->ops->allocInode) {
+        return NULL;
+    }
+    return sb->ops->allocInode(sb);
+}
+
+void vfsInodeFree(VFSInode *inode)
+{
+    if (!inode || !inode->sb || !inode->sb->ops) {
+        return;
+    }
+
+    if (inode->sb->ops->freeInode) {
+        inode->sb->ops->freeInode(inode);
+    }
+}
+
+TCStatus vfsInodeInit(VFSInode *inode, VFSSuperBlock *sb, umode_t mode)
+{
+    CHECK_OR_RETURN_VAL(inode != NULL, STATUS_INVALID_ARG, "Inode is NULL\n");
+    CHECK_OR_RETURN_VAL(sb != NULL, STATUS_INVALID_ARG, "Superblock is NULL\n");
+
+    inode->sb = sb;
+    inode->mode = mode;
+    inode->uid = 0;
+    inode->gid = 0;
+    inode->size = 0;
+    inode->nlink = 1;
+    inode->rdev = 0;
+
+    // TODO: Get current time
+    inode->atime = 0;
+    inode->mtime = 0;
+    inode->ctime = 0;
+
+    return STATUS_OK;
+}
+
+// ====================
+// File Operations
+// ====================
+
+VFSFile *vfsFileAlloc(void)
+{
+    VFSFile *file = vmalloc(sizeof(VFSFile));
+    if (!file) {
+        return NULL;
+    }
+
+    file->dentry = NULL;
+    file->inode = NULL;
+    file->ops = NULL;
+    file->position = 0;
+    file->flags = 0;
+    file->mode = 0;
+    file->private_data = NULL;
+    file->refcount = 1;
+
+    return file;
+}
+
+void vfsFileFree(VFSFile *file)
+{
+    if (file) {
+        vfree(file);
+    }
+}
+
+TCStatus vfsFileOpen(VFSFile *file, VFSDEntry *dentry, unsigned int flags)
+{
+    CHECK_OR_RETURN_VAL(file != NULL, STATUS_INVALID_ARG, "File is NULL\n");
+    CHECK_OR_RETURN_VAL(dentry != NULL, STATUS_INVALID_ARG, "DEntry is NULL\n");
+    CHECK_OR_RETURN_VAL(dentry->inode != NULL, STATUS_INVALID_ARG, "Inode is NULL\n");
+
+    file->dentry = dentry;
+    file->inode = dentry->inode;
+    file->flags = flags;
+    file->position = 0;
+
+    // Set file operations from inode
+    file->ops = dentry->inode->fops;
+
+    // Set file mode based on flags
+    if (flags & O_RDWR) {
+        file->mode = FMODE_READ | FMODE_WRITE;
+    } else if (flags & O_WRONLY) {
+        file->mode = FMODE_WRITE;
+    } else {
+        file->mode = FMODE_READ;
+    }
+
+    // Call filesystem-specific open if available
+    if (file->ops && file->ops->open) {
+        int ret = file->ops->open(file->inode, file);
+        if (ret != 0) {
+            return STATUS_INVALID_STATE;
+        }
+    }
+
+    vfsDEntryGet(dentry);
+    return STATUS_OK;
+}
+
+TCStatus vfsFileClose(VFSFile *file)
+{
+    CHECK_OR_RETURN_VAL(file != NULL, STATUS_INVALID_ARG, "File is NULL\n");
+
+    if (file->refcount > 0) {
+        file->refcount--;
+    }
+
+    if (file->refcount == 0) {
+        // Call filesystem-specific release if available
+        if (file->ops && file->ops->release && file->inode) {
+            file->ops->release(file->inode, file);
+        }
+
+        if (file->dentry) {
+            vfsDEntryPut(file->dentry);
+        }
+
+        vfsFileFree(file);
+    }
+
+    return STATUS_OK;
+}
+
+// ====================
+// File Descriptor Operations
+// ====================
+
+TCStatus vfsFdTableInit(VFSFileDescriptorTable *table)
+{
+    CHECK_OR_RETURN_VAL(table != NULL, STATUS_INVALID_ARG, "FD table is NULL\n");
+
+    table->fds = vmalloc(sizeof(VFSFileDescriptor *) * VFS_MAX_OPEN_FILES);
+    CHECK_OR_RETURN_VAL(table->fds != NULL, STATUS_BAD_ALLOC, "Failed to allocate FD table\n");
+
+    for (size_t i = 0; i < VFS_MAX_OPEN_FILES; i++) {
+        table->fds[i] = NULL;
+    }
+
+    table->max_fds = VFS_MAX_OPEN_FILES;
+    table->next_fd = 0;
+
+    return STATUS_OK;
+}
+
+void vfsFdTableDestroy(VFSFileDescriptorTable *table)
+{
+    if (!table || !table->fds) {
+        return;
+    }
+
+    for (size_t i = 0; i < table->max_fds; i++) {
+        if (table->fds[i]) {
+            if (table->fds[i]->file) {
+                vfsFileClose(table->fds[i]->file);
+            }
+            vfree(table->fds[i]);
+        }
+    }
+
+    vfree(table->fds);
+    table->fds = NULL;
+}
+
+int vfsFdAlloc(VFSFileDescriptorTable *table, VFSFile *file, int flags)
+{
+    if (!table || !file) {
+        return -1;
+    }
+
+    // Find first free fd
+    int fd = -1;
+    for (size_t i = 0; i < table->max_fds; i++) {
+        if (table->fds[i] == NULL) {
+            fd = i;
+            break;
+        }
+    }
+
+    if (fd < 0) {
+        return -1; // No free file descriptors
+    }
+
+    VFSFileDescriptor *fdesc = vmalloc(sizeof(VFSFileDescriptor));
+    if (!fdesc) {
+        return -1;
+    }
+
+    fdesc->file = file;
+    fdesc->flags = flags;
+    table->fds[fd] = fdesc;
+
+    return fd;
+}
+
+VFSFile *vfsFdGetFile(VFSFileDescriptorTable *table, int fd)
+{
+    if (!table || fd < 0 || (size_t)fd >= table->max_fds) {
+        return NULL;
+    }
+
+    VFSFileDescriptor *fdesc = table->fds[fd];
+    if (!fdesc) {
+        return NULL;
+    }
+
+    return fdesc->file;
+}
+
+TCStatus vfsFdClose(VFSFileDescriptorTable *table, int fd)
+{
+    if (!table || fd < 0 || (size_t)fd >= table->max_fds) {
+        return STATUS_INVALID_ARG;
+    }
+
+    VFSFileDescriptor *fdesc = table->fds[fd];
+    if (!fdesc) {
+        return STATUS_INVALID_ARG;
+    }
+
+    if (fdesc->file) {
+        vfsFileClose(fdesc->file);
+    }
+
+    vfree(fdesc);
+    table->fds[fd] = NULL;
+
+    return STATUS_OK;
+}
+
+// ====================
+// Path Resolution
+// ====================
+
+TCStatus vfsPathWalk(const char *pathname, VFSDEntry *root, VFSDEntry **result)
+{
+    CHECK_OR_RETURN_VAL(pathname != NULL, STATUS_INVALID_ARG, "Pathname is NULL\n");
+    CHECK_OR_RETURN_VAL(root != NULL, STATUS_INVALID_ARG, "Root dentry is NULL\n");
+    CHECK_OR_RETURN_VAL(result != NULL, STATUS_INVALID_ARG, "Result pointer is NULL\n");
+
+    // Simple implementation - just return root for now
+    // TODO: Implement proper path walking with component resolution
+    *result = root;
+    vfsDEntryGet(root);
+
+    return STATUS_OK;
+}
+
+TCStatus vfsPathLookup(const char *pathname, unsigned int flags, VFSPath *result)
+{
+    CHECK_OR_RETURN_VAL(pathname != NULL, STATUS_INVALID_ARG, "Pathname is NULL\n");
+    CHECK_OR_RETURN_VAL(result != NULL, STATUS_INVALID_ARG, "Result pointer is NULL\n");
+
+    // TODO: Get the appropriate root from context
+    // For now, this is a stub
+    return STATUS_UNSUPPORTED;
+}
+
+// ====================
+// Utility Functions
+// ====================
+
+TCStatus vfsSync(void)
+{
+    VFSContext *ctx = getVFSContext();
+    if (!ctx) {
+        return STATUS_INVALID_STATE;
+    }
+
+    // TODO: Iterate through all mounted filesystems and sync them
+    return STATUS_OK;
+}
+
+TCStatus vfsSyncFS(VFSSuperBlock *sb)
+{
+    CHECK_OR_RETURN_VAL(sb != NULL, STATUS_INVALID_ARG, "Superblock is NULL\n");
+
+    // TODO: Call filesystem-specific sync if available
+    return STATUS_OK;
+}
+
+// ====================
+// POSIX-like System Calls
+// ====================
+
+// Global file descriptor table (per-process in a real implementation)
+static VFSFileDescriptorTable g_fdTable = {0};
+
+static TCStatus ensureFdTableInitialized(void)
+{
+    static bool initialized = false;
+    if (!initialized) {
+        TCStatus status = vfsFdTableInit(&g_fdTable);
+        if (status == STATUS_OK) {
+            initialized = true;
+        }
+        return status;
+    }
+    return STATUS_OK;
+}
+
+int vfsOpen(const char *pathname, int flags, mode_t mode)
+{
+    if (ensureFdTableInitialized() != STATUS_OK) {
+        return -1;
+    }
+
+    // TODO: Implement full path resolution
+    // For now, this is a basic stub
+    printf("vfsOpen: %s (flags=%x, mode=%x)\n", pathname, flags, mode);
+
+    return -1; // Not implemented yet
+}
+
+ssize_t vfsRead(int fd, void *buf, size_t count)
+{
+    if (ensureFdTableInitialized() != STATUS_OK) {
+        return -1;
+    }
+
+    VFSFile *file = vfsFdGetFile(&g_fdTable, fd);
+    if (!file) {
+        printf("vfsRead: invalid fd %d\n", fd);
+        return -1;
+    }
+
+    if (!file->ops || !file->ops->read) {
+        printf("vfsRead: no read operation for fd %d\n", fd);
+        return -1;
+    }
+
+    return file->ops->read(file, (char *)buf, count, &file->position);
+}
+
+ssize_t vfsWrite(int fd, const void *buf, size_t count)
+{
+    if (ensureFdTableInitialized() != STATUS_OK) {
+        return -1;
+    }
+
+    VFSFile *file = vfsFdGetFile(&g_fdTable, fd);
+    if (!file) {
+        printf("vfsWrite: invalid fd %d\n", fd);
+        return -1;
+    }
+
+    if (!file->ops || !file->ops->write) {
+        printf("vfsWrite: no write operation for fd %d\n", fd);
+        return -1;
+    }
+
+    return file->ops->write(file, (const char *)buf, count, &file->position);
+}
+
+int vfsClose(int fd)
+{
+    if (ensureFdTableInitialized() != STATUS_OK) {
+        return -1;
+    }
+
+    TCStatus status = vfsFdClose(&g_fdTable, fd);
+    return (status == STATUS_OK) ? 0 : -1;
+}
+
+loff_t vfsLseek(int fd, loff_t offset, int whence)
+{
+    if (ensureFdTableInitialized() != STATUS_OK) {
+        return -1;
+    }
+
+    VFSFile *file = vfsFdGetFile(&g_fdTable, fd);
+    if (!file) {
+        return -1;
+    }
+
+    // If filesystem provides llseek, use it
+    if (file->ops && file->ops->llseek) {
+        return file->ops->llseek(file, offset, whence);
+    }
+
+    // Default implementation
+    loff_t new_pos;
+    switch (whence) {
+        case SEEK_SET:
+            new_pos = offset;
+            break;
+        case SEEK_CUR:
+            new_pos = file->position + offset;
+            break;
+        case SEEK_END:
+            new_pos = file->inode->size + offset;
+            break;
+        default:
+            return -1;
+    }
+
+    if (new_pos < 0) {
+        return -1;
+    }
+
+    file->position = new_pos;
+    return new_pos;
+}
+
+int vfsMkdir(const char *pathname, mode_t mode)
+{
+    // TODO: Implement directory creation
+    printf("vfsMkdir: %s (mode=%x)\n", pathname, mode);
+    return -1;
+}
+
+int vfsRmdir(const char *pathname)
+{
+    // TODO: Implement directory removal
+    printf("vfsRmdir: %s\n", pathname);
+    return -1;
+}
+
+int vfsReaddir(int fd, void *dirent, filldir_t filldir)
+{
+    if (ensureFdTableInitialized() != STATUS_OK) {
+        return -1;
+    }
+
+    VFSFile *file = vfsFdGetFile(&g_fdTable, fd);
+    if (!file) {
+        return -1;
+    }
+
+    if (!file->ops || !file->ops->readdir) {
+        return -1;
+    }
+
+    return file->ops->readdir(file, dirent, filldir);
+}
+
+int vfsStat(const char *pathname, struct stat *statbuf)
+{
+    // TODO: Implement stat
+    printf("vfsStat: %s\n", pathname);
+    return -1;
+}
+
+int vfsFstat(int fd, struct stat *statbuf)
+{
+    if (ensureFdTableInitialized() != STATUS_OK) {
+        return -1;
+    }
+
+    VFSFile *file = vfsFdGetFile(&g_fdTable, fd);
+    if (!file || !file->inode || !statbuf) {
+        return -1;
+    }
+
+    VFSInode *inode = file->inode;
+    statbuf->st_dev = 0;  // TODO: Get from superblock
+    statbuf->st_ino = inode->ino;
+    statbuf->st_mode = inode->mode;
+    statbuf->st_nlink = inode->nlink;
+    statbuf->st_uid = inode->uid;
+    statbuf->st_gid = inode->gid;
+    statbuf->st_rdev = inode->rdev;
+    statbuf->st_size = inode->size;
+    statbuf->st_atime = inode->atime;
+    statbuf->st_mtime = inode->mtime;
+    statbuf->st_ctime = inode->ctime;
+    statbuf->st_blksize = 4096;  // TODO: Get from filesystem
+    statbuf->st_blocks = (inode->size + 511) / 512;
+
+    return 0;
+}
+
+int vfsLink(const char *oldpath, const char *newpath)
+{
+    // TODO: Implement hard link creation
+    printf("vfsLink: %s -> %s\n", oldpath, newpath);
+    return -1;
+}
+
+int vfsUnlink(const char *pathname)
+{
+    // TODO: Implement file deletion
+    printf("vfsUnlink: %s\n", pathname);
+    return -1;
+}
+
+int vfsSymlink(const char *target, const char *linkpath)
+{
+    // TODO: Implement symbolic link creation
+    printf("vfsSymlink: %s -> %s\n", linkpath, target);
+    return -1;
+}
+
+int vfsReadlink(const char *pathname, char *buf, size_t bufsiz)
+{
+    // TODO: Implement symbolic link reading
+    printf("vfsReadlink: %s\n", pathname);
+    return -1;
+}
+
+int vfsRename(const char *oldpath, const char *newpath)
+{
+    // TODO: Implement file rename
+    printf("vfsRename: %s -> %s\n", oldpath, newpath);
+    return -1;
+}
+
+TCStatus vfsMount(const char *source, const char *target, const char *fstype,
+                  unsigned long mountflags, void *data)
+{
+    VFSContext *ctx = getVFSContext();
+    CHECK_OR_RETURN_VAL(ctx != NULL, STATUS_INVALID_STATE, "VFS context not initialized\n");
+
+    // TODO: Implement mount logic
+    // 1. Find filesystem type in registered filesystems
+    // 2. Call mount callback
+    // 3. Create mountpoint
+    // 4. Add to mountpoint list
+
+    printf("vfsMount: source=%s, target=%s, fstype=%s\n", source, target, fstype);
+    return STATUS_UNSUPPORTED;
+}
+
+TCStatus vfsUmount(const char *target, int flags)
+{
+    // TODO: Implement umount logic
+    printf("vfsUmount: %s\n", target);
+    return STATUS_UNSUPPORTED;
+}
