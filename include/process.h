@@ -84,11 +84,13 @@ typedef struct ProcessInfo
     ProcessPriority priority;
     ProcessRunState runState;
     size_t pid;
+    uintptr_t entryPoint;
     PageTable *pageTable;
     TrapFrame *trapFrame;
     ProcessMemRangeInfo memRanges;
 } ProcessInfo;
 
-ProcessInfo *createProcess(ProcessMemRangeInfo *processMemoryRanges);
+ProcessInfo *createProcess(ProcessMemRangeInfo *processMemoryRanges, uintptr_t entryPoint);
 TCStatus tryCreateProcessFromFlatBinary(char *path, ProcessInfo *outProc);
+TCStatus tryCreateProcessFromELF(char *path, ProcessInfo *outProc);
 void destroyProcess(ProcessInfo *process);

@@ -160,7 +160,7 @@ void initkernelProcess(ProcessInfo *kernelProcess)
     initScheduler();
 
     ProcessInfo proc = {};
-    tryCreateProcessFromFlatBinary("/hello", &proc);
+    tryCreateProcessFromELF("/hello", &proc);
     schedulerAddProcess(&proc);
     schedule();
 

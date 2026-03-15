@@ -12,28 +12,24 @@ FSDIR := ../filesystem
 
 # All .c files in this directory become programs
 SRCS := $(wildcard *.c)
-BINS := $(SRCS:.c=.bin)
-ELFS := $(SRCS:.c=.elf)
+BINS := $(SRCS:.c=)
 
 all: $(BINS)
 	@echo "Built: $(BINS)"
 
-# Compile to ELF, then extract flat binary
-%.elf: %.c
+# Compile to ELF and install to filesystem
+%: %.c
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $<
+	cp $@ $(FSDIR)/$@
 
-%.bin: %.elf
-	$(OBJCOPY) -O binary $< $@
-	cp $@ $(FSDIR)/$*
-
-# Inspect the ELF
-inspect-%: %.elf
+# Inspect a binary
+inspect-%: %
 	$(READELF) -h $<
 	$(READELF) -l $<
 	$(OBJDUMP) -d $<
 
 clean:
-	rm -f $(ELFS) $(BINS)
-	@for b in $(BINS); do rm -f $(FSDIR)/$${b%.bin}; done
+	rm -f $(BINS)
+	@for b in $(BINS); do rm -f $(FSDIR)/$$b; done
 
 .PHONY: all clean
