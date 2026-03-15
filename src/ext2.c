@@ -34,8 +34,14 @@ VFSInode *allocExt2Inode(struct VFSSuperBlock *sb);
 TCStatus ext2FillVfsInode(Ext2FS *ext2, Ext2Inode *ext2Inode, uint32_t inodeNum, VFSInode *vfsInode, VFSSuperBlock *sb);
 TCStatus readExt2Inodes(Ext2FS *fs, uint32_t *inodes, Ext2Inode *out, size_t inodeCount);
 TCStatus readExt2BlockBlocking(Ext2FS *fs, uint8_t *block, size_t blockIdx, size_t numBlocks);
+TCStatus writeExt2BlockBlocking(Ext2FS *fs, uint8_t *block, size_t blockIdx, size_t numBlocks);
 static inline size_t blockSize(Ext2FS *fs);
 static TCStatus allocateStagingBuffer(Ext2FS *fs, MemoryDescriptor *out, size_t numSectors);
+static TCStatus writeExt2InodeToDisk(Ext2FS *fs, uint32_t inodeNum, Ext2Inode *inode);
+static TCStatus ext2AllocBlock(Ext2FS *fs, uint32_t *outBlockIdx);
+static TCStatus ext2AddDirEntry(Ext2FS *fs, Ext2Inode *dirInode, uint32_t dirInodeNum,
+                                uint32_t newInodeNum, const char *name, uint8_t nameLen,
+                                Ext2DirectoryEntryType type);
 
 // Operation tables
 static const VFSSuperBlockOpTable ext2SuperBlockOps = {
@@ -109,32 +115,237 @@ static void ext2DestroyInode(VFSInode *inode)
 
 static int ext2WriteInode(VFSInode *inode)
 {
-    // TODO: Write inode back to disk
+    if (!inode || !inode->underlying || !inode->sb || !inode->sb->underlying) {
+        return -1;
+    }
+
+    Ext2Inode *ext2Inode = (Ext2Inode *)inode->underlying;
+    Ext2FS *fs = (Ext2FS *)inode->sb->underlying;
+
+    if (writeExt2InodeToDisk(fs, inode->ino, ext2Inode) != STATUS_OK) {
+        return -1;
+    }
+
     return 0;
 }
 
 static void ext2DirtyInode(VFSInode *inode, int flags)
 {
-    // TODO: Mark inode as dirty
+    ext2WriteInode(inode);
 }
 
 static VFSDEntry *ext2Lookup(VFSInode *dir, VFSDEntry *dentry, unsigned int flags)
 {
-    // TODO: Implement directory lookup
-    // For now, return NULL (not found)
+    if (!dir || !dir->underlying || !dir->sb || !dentry || !dentry->name) {
+        return NULL;
+    }
+
+    Ext2Inode *ext2Dir = (Ext2Inode *)dir->underlying;
+    Ext2FS *fs = (Ext2FS *)dir->sb->underlying;
+    size_t blkSize = blockSize(fs);
+
+    // The name to find is in dentry->name
+    const char *searchName = dentry->name->data;
+    size_t searchLen = dentry->name->len;
+
+    MemoryDescriptor stagingBuffer = {};
+    if (allocateStagingBuffer(fs, &stagingBuffer, 1) != STATUS_OK) {
+        return NULL;
+    }
+
+    // Iterate through directory blocks (direct blocks only)
+    uint32_t numBlocks = (ext2Dir->szLower + blkSize - 1) / blkSize;
+    if (numBlocks > 12) { numBlocks = 12; }
+
+    for (uint32_t b = 0; b < numBlocks; b++) {
+        if (ext2Dir->blockIdx[b] == 0) { continue; }
+
+        if (readExt2BlockBlocking(fs, (uint8_t *)stagingBuffer.virtualAddr,
+                                   ext2Dir->blockIdx[b], 1) != STATUS_OK) {
+            break;
+        }
+
+        // Walk directory entries in this block
+        uint64_t offset = 0;
+        while (offset < blkSize) {
+            Ext2DirectoryEntry *dirEnt = (Ext2DirectoryEntry *)(stagingBuffer.virtualAddr + offset);
+            if (dirEnt->inode == 0 || dirEnt->size == 0) { break; }
+
+            if (dirEnt->nameLen == searchLen &&
+                FCL_memcmp(dirEnt->name, searchName, searchLen)) {
+                // Found it - read the inode
+                Ext2Inode *ext2Inode = vmalloc(sizeof(Ext2Inode));
+                if (!ext2Inode) { goto not_found; }
+
+                if (readExt2Inodes(fs, &dirEnt->inode, ext2Inode, 1) != STATUS_OK) {
+                    vfree(ext2Inode);
+                    goto not_found;
+                }
+
+                VFSInode *vfsInode = vmalloc(sizeof(VFSInode));
+                if (!vfsInode) {
+                    vfree(ext2Inode);
+                    goto not_found;
+                }
+
+                if (ext2FillVfsInode(fs, ext2Inode, dirEnt->inode, vfsInode, dir->sb) != STATUS_OK) {
+                    vfree(ext2Inode);
+                    vfree(vfsInode);
+                    goto not_found;
+                }
+
+                // Populate the dentry with the found inode
+                dentry->inode = vfsInode;
+                pFreeMemDescriptor(&stagingBuffer);
+                return dentry;
+            }
+
+            offset += dirEnt->size;
+        }
+    }
+
+not_found:
+    pFreeMemDescriptor(&stagingBuffer);
     return NULL;
 }
 
 static int ext2Create(VFSInode *dir, VFSDEntry *dentry, umode_t mode, bool excl)
 {
-    // TODO: Implement file creation
-    return -1;
+    if (!dir || !dir->underlying || !dir->sb || !dentry || !dentry->name) {
+        return -1;
+    }
+
+    Ext2FS *fs = (Ext2FS *)dir->sb->underlying;
+    Ext2Inode *dirExt2 = (Ext2Inode *)dir->underlying;
+
+    // Allocate a new inode
+    VFSInode *newInode = ext2AllocInode(dir->sb);
+    if (!newInode) return -1;
+
+    Ext2Inode *newExt2Inode = (Ext2Inode *)newInode->underlying;
+
+    // Initialize the ext2 inode as a regular file
+    FCL_memset(newExt2Inode, 0, sizeof(Ext2Inode));
+    newExt2Inode->type = INODE_TYPE_REGULAR_FILE | (mode & (INODE_PERMISSION_MASK | INODE_SPECIAL_MASK));
+    newExt2Inode->numHardLinks = 1;
+
+    // Update VFS inode fields
+    newInode->mode = S_IFREG | (mode & 0x1FF);
+    newInode->size = 0;
+    newInode->nlink = 1;
+    newInode->fops = &ext2FileOps;
+    newInode->ops = &ext2InodeOps;
+
+    // Write new inode to disk
+    if (writeExt2InodeToDisk(fs, newInode->ino, newExt2Inode) != STATUS_OK) {
+        ext2FreeInode(newInode);
+        return -1;
+    }
+
+    // Add directory entry in parent
+    if (ext2AddDirEntry(fs, dirExt2, dir->ino, newInode->ino,
+                        dentry->name->data, dentry->name->len,
+                        DIRECTORY_ENTRY_TYPE_REGULAR) != STATUS_OK) {
+        ext2FreeInode(newInode);
+        return -1;
+    }
+
+    dentry->inode = newInode;
+    return 0;
 }
 
 static VFSDEntry *ext2Mkdir(VFSInode *dir, VFSDEntry *dentry, umode_t mode)
 {
-    // TODO: Implement directory creation
-    return NULL;
+    if (!dir || !dir->underlying || !dir->sb || !dentry || !dentry->name) {
+        return NULL;
+    }
+
+    Ext2FS *fs = (Ext2FS *)dir->sb->underlying;
+    Ext2Inode *dirExt2 = (Ext2Inode *)dir->underlying;
+
+    // Allocate a new inode
+    VFSInode *newInode = ext2AllocInode(dir->sb);
+    if (!newInode) return NULL;
+
+    Ext2Inode *newExt2Inode = (Ext2Inode *)newInode->underlying;
+
+    // Allocate a block for the new directory
+    uint32_t newBlockIdx = 0;
+    if (ext2AllocBlock(fs, &newBlockIdx) != STATUS_OK) {
+        ext2FreeInode(newInode);
+        return NULL;
+    }
+
+    // Initialize ext2 inode as directory
+    size_t blkSize = blockSize(fs);
+    FCL_memset(newExt2Inode, 0, sizeof(Ext2Inode));
+    newExt2Inode->type = INODE_TYPE_DIRECTORY | (mode & (INODE_PERMISSION_MASK | INODE_SPECIAL_MASK));
+    newExt2Inode->numHardLinks = 2; // . and parent's link
+    newExt2Inode->blockIdx[0] = newBlockIdx;
+    newExt2Inode->szLower = blkSize;
+    newExt2Inode->numDiskSectors = blkSize / 512;
+
+    // Update VFS inode
+    newInode->mode = S_IFDIR | (mode & 0x1FF);
+    newInode->size = blkSize;
+    newInode->nlink = 2;
+    newInode->fops = &ext2DirOps;
+    newInode->ops = &ext2InodeOps;
+
+    // Create . and .. entries in the new directory block
+    MemoryDescriptor stagingBuffer = {};
+    if (allocateStagingBuffer(fs, &stagingBuffer, 1) != STATUS_OK) {
+        ext2FreeInode(newInode);
+        return NULL;
+    }
+
+    FCL_memset((uint8_t *)stagingBuffer.virtualAddr, 0, blkSize);
+
+    // . entry
+    Ext2DirectoryEntry *dotEntry = (Ext2DirectoryEntry *)stagingBuffer.virtualAddr;
+    dotEntry->inode = newInode->ino;
+    dotEntry->size = 12;
+    dotEntry->nameLen = 1;
+    dotEntry->type = DIRECTORY_ENTRY_TYPE_DIRECTORY;
+    dotEntry->name[0] = '.';
+
+    // .. entry (takes remaining space in block)
+    Ext2DirectoryEntry *dotdotEntry = (Ext2DirectoryEntry *)(stagingBuffer.virtualAddr + 12);
+    dotdotEntry->inode = dir->ino;
+    dotdotEntry->size = blkSize - 12;
+    dotdotEntry->nameLen = 2;
+    dotdotEntry->type = DIRECTORY_ENTRY_TYPE_DIRECTORY;
+    dotdotEntry->name[0] = '.';
+    dotdotEntry->name[1] = '.';
+
+    if (writeExt2BlockBlocking(fs, (uint8_t *)stagingBuffer.virtualAddr, newBlockIdx, 1) != STATUS_OK) {
+        pFreeMemDescriptor(&stagingBuffer);
+        ext2FreeInode(newInode);
+        return NULL;
+    }
+    pFreeMemDescriptor(&stagingBuffer);
+
+    // Write new inode to disk
+    if (writeExt2InodeToDisk(fs, newInode->ino, newExt2Inode) != STATUS_OK) {
+        ext2FreeInode(newInode);
+        return NULL;
+    }
+
+    // Add directory entry in parent
+    if (ext2AddDirEntry(fs, dirExt2, dir->ino, newInode->ino,
+                        dentry->name->data, dentry->name->len,
+                        DIRECTORY_ENTRY_TYPE_DIRECTORY) != STATUS_OK) {
+        ext2FreeInode(newInode);
+        return NULL;
+    }
+
+    // Update parent's hard link count (for .. reference)
+    dirExt2->numHardLinks++;
+    dir->nlink++;
+    writeExt2InodeToDisk(fs, dir->ino, dirExt2);
+
+    dentry->inode = newInode;
+    return dentry;
 }
 
 static ssize_t ext2FileRead(VFSFile *file, char *buf, size_t count, loff_t *pos)
@@ -198,8 +409,75 @@ static ssize_t ext2FileRead(VFSFile *file, char *buf, size_t count, loff_t *pos)
 
 static ssize_t ext2FileWrite(VFSFile *file, const char *buf, size_t count, loff_t *pos)
 {
-    // TODO: Implement file writing
-    return -1;
+    if (!file || !file->inode || !file->inode->underlying) {
+        return -1;
+    }
+
+    Ext2Inode *inode = (Ext2Inode *)file->inode->underlying;
+    VFSSuperBlock *sb = file->inode->sb;
+    Ext2FS *fs = (Ext2FS *)sb->underlying;
+    size_t blkSize = blockSize(fs);
+
+    loff_t offset = *pos;
+    size_t bytesWritten = 0;
+
+    MemoryDescriptor stagingBuffer = {};
+    if (allocateStagingBuffer(fs, &stagingBuffer, 1) != STATUS_OK) {
+        return -1;
+    }
+
+    while (bytesWritten < count) {
+        size_t blockIdx = (offset + bytesWritten) / blkSize;
+        size_t blockOffset = (offset + bytesWritten) % blkSize;
+        size_t chunkSize = blkSize - blockOffset;
+
+        if (chunkSize > count - bytesWritten) {
+            chunkSize = count - bytesWritten;
+        }
+
+        // Only support direct blocks
+        if (blockIdx >= 12) break;
+
+        // Allocate block if needed
+        if (inode->blockIdx[blockIdx] == 0) {
+            uint32_t newBlock = 0;
+            if (ext2AllocBlock(fs, &newBlock) != STATUS_OK) break;
+            inode->blockIdx[blockIdx] = newBlock;
+
+            // Zero the new block
+            FCL_memset((uint8_t *)stagingBuffer.virtualAddr, 0, blkSize);
+            if (writeExt2BlockBlocking(fs, (uint8_t *)stagingBuffer.virtualAddr, newBlock, 1) != STATUS_OK) break;
+        }
+
+        // Read existing block if partial write
+        if (blockOffset > 0 || chunkSize < blkSize) {
+            if (readExt2BlockBlocking(fs, (uint8_t *)stagingBuffer.virtualAddr,
+                                       inode->blockIdx[blockIdx], 1) != STATUS_OK) break;
+        }
+
+        // Copy data into staging buffer and write back
+        FCL_memcpy((uint8_t *)stagingBuffer.virtualAddr + blockOffset, buf + bytesWritten, chunkSize);
+
+        if (writeExt2BlockBlocking(fs, (uint8_t *)stagingBuffer.virtualAddr,
+                                    inode->blockIdx[blockIdx], 1) != STATUS_OK) break;
+
+        bytesWritten += chunkSize;
+    }
+
+    pFreeMemDescriptor(&stagingBuffer);
+    *pos = offset + bytesWritten;
+
+    // Update file size if we wrote past the end
+    if ((uint64_t)*pos > file->inode->size) {
+        file->inode->size = *pos;
+        inode->szLower = *pos;
+        inode->numDiskSectors = ((*pos + blkSize - 1) / blkSize) * (blkSize / 512);
+    }
+
+    // Persist inode to disk
+    writeExt2InodeToDisk(fs, file->inode->ino, inode);
+
+    return bytesWritten;
 }
 
 static int ext2FileOpen(VFSInode *inode, VFSFile *file)
@@ -222,8 +500,54 @@ static int ext2DirOpen(VFSInode *inode, VFSFile *file)
 
 static int ext2ReadDir(VFSFile *file, void *dirent, filldir_t filldir)
 {
-    // TODO: Implement directory reading
-    return -1;
+    if (!file || !file->inode || !file->inode->underlying) {
+        return -1;
+    }
+
+    Ext2Inode *dirInode = (Ext2Inode *)file->inode->underlying;
+    Ext2FS *fs = (Ext2FS *)file->inode->sb->underlying;
+    size_t blkSize = blockSize(fs);
+
+    MemoryDescriptor stagingBuffer = {};
+    if (allocateStagingBuffer(fs, &stagingBuffer, 1) != STATUS_OK) {
+        return -1;
+    }
+
+    uint32_t numBlocks = (dirInode->szLower + blkSize - 1) / blkSize;
+    if (numBlocks > 12) numBlocks = 12;
+
+    loff_t currentPos = 0;
+
+    for (uint32_t b = 0; b < numBlocks; b++) {
+        if (dirInode->blockIdx[b] == 0) continue;
+
+        if (readExt2BlockBlocking(fs, (uint8_t *)stagingBuffer.virtualAddr,
+                                   dirInode->blockIdx[b], 1) != STATUS_OK) break;
+
+        uint64_t offset = 0;
+        while (offset < blkSize) {
+            Ext2DirectoryEntry *ent = (Ext2DirectoryEntry *)(stagingBuffer.virtualAddr + offset);
+            if (ent->size == 0) break;
+
+            if (ent->inode != 0 && currentPos >= file->position) {
+                if (filldir(dirent, ent->name, ent->nameLen, currentPos,
+                            ent->inode, ent->type) != 0) {
+                    file->position = currentPos;
+                    pFreeMemDescriptor(&stagingBuffer);
+                    return 0;
+                }
+            }
+
+            if (ent->inode != 0) {
+                currentPos++;
+            }
+            offset += ent->size;
+        }
+    }
+
+    file->position = currentPos;
+    pFreeMemDescriptor(&stagingBuffer);
+    return 0;
 }
 
 static void killExt2FS(struct VFSSuperBlock *sb)
@@ -347,6 +671,161 @@ TCStatus readExt2Inodes(Ext2FS *fs, uint32_t *inodes, Ext2Inode *out, size_t ino
 
     CHECK_OK_OR_RETURN(pFreeMemDescriptor(&stagingBuffer), "Failed to free inode memory descriptor");
 
+    return STATUS_OK;
+}
+
+static TCStatus writeExt2InodeToDisk(Ext2FS *fs, uint32_t inodeNum, Ext2Inode *inode)
+{
+    MemoryDescriptor stagingBuffer = {};
+    CHECK_OK_OR_RETURN(allocateStagingBuffer(fs, &stagingBuffer, 1), "Failed to allocate staging buffer\n");
+
+    uint32_t blockGroupIdx = (inodeNum - 1) / fs->superBlock.numInodesPerGroup;
+    uint32_t inodeIdxInBlockGroup = (inodeNum - 1) % fs->superBlock.numInodesPerGroup;
+    uint32_t inodeByteOffset = inodeIdxInBlockGroup * fs->superBlock.inodeSize;
+    size_t blkSize = blockSize(fs);
+    uint32_t inodeBlockIdxInGroup = inodeByteOffset / blkSize;
+    uint32_t inodeByteOffsetInBlock = inodeByteOffset % blkSize;
+
+    uint32_t inodeTableStart = fs->blockGroupDescriptorTable[blockGroupIdx].inodeTableBlockIdx;
+
+    // Read the block containing this inode
+    CHECK_OK_OR_RETURN(readExt2BlockBlocking(fs, (uint8_t *)stagingBuffer.virtualAddr,
+                       inodeTableStart + inodeBlockIdxInGroup, 1),
+                       "Failed to read inode block\n");
+
+    // Overwrite the inode data in place
+    FCL_memcpy((uint8_t *)(stagingBuffer.virtualAddr + inodeByteOffsetInBlock), inode, sizeof(Ext2Inode));
+
+    // Write the block back
+    CHECK_OK_OR_RETURN(writeExt2BlockBlocking(fs, (uint8_t *)stagingBuffer.virtualAddr,
+                       inodeTableStart + inodeBlockIdxInGroup, 1),
+                       "Failed to write inode block\n");
+
+    pFreeMemDescriptor(&stagingBuffer);
+    return STATUS_OK;
+}
+
+static TCStatus ext2AllocBlock(Ext2FS *fs, uint32_t *outBlockIdx)
+{
+    MemoryDescriptor stagingBuffer = {};
+    CHECK_OK_OR_RETURN(allocateStagingBuffer(fs, &stagingBuffer, 1), "Failed to allocate staging buffer\n");
+
+    FCL_BitVector bv = {};
+    FCL_bitvector_init_intrusive(NULL, &bv, (uint64_t *)stagingBuffer.virtualAddr,
+                                 blockSize(fs) * FCL_NUM_BITS(uint64_t));
+
+    for (uint32_t bg = 0; bg < fs->numBlockGroups; bg++) {
+        Ext2GroupDescriptorEntry *entry = &fs->blockGroupDescriptorTable[bg];
+        if (entry->numUnallocatedBlocks == 0) continue;
+
+        readExt2BlockBlocking(fs, (uint8_t *)bv.bits, entry->blockUsageBitmapIdx, 1);
+
+        size_t freeIdx = 0;
+        if (FCL_bitvector_get_next_cleared(&bv, 0, &freeIdx) == FCL_OK) {
+            FCL_bitvector_set(&bv, freeIdx, true);
+            writeExt2BlockBlocking(fs, (uint8_t *)bv.bits, entry->blockUsageBitmapIdx, 1);
+            entry->numUnallocatedBlocks--;
+            fs->superBlock.unallocatedBlocks--;
+
+            *outBlockIdx = fs->superBlock.superBlockIdx + bg * fs->superBlock.numBlocksPerGroup + freeIdx;
+
+            FCL_bitvector_destroy_intrusive(&bv);
+            pFreeMemDescriptor(&stagingBuffer);
+            return STATUS_OK;
+        }
+    }
+
+    FCL_bitvector_destroy_intrusive(&bv);
+    pFreeMemDescriptor(&stagingBuffer);
+    return STATUS_NOT_FOUND;
+}
+
+static TCStatus ext2AddDirEntry(Ext2FS *fs, Ext2Inode *dirInode, uint32_t dirInodeNum,
+                                uint32_t newInodeNum, const char *name, uint8_t nameLen,
+                                Ext2DirectoryEntryType type)
+{
+    size_t blkSize = blockSize(fs);
+    uint16_t newEntrySize = ((sizeof(Ext2DirectoryEntry) + nameLen + 3) / 4) * 4;
+
+    MemoryDescriptor stagingBuffer = {};
+    CHECK_OK_OR_RETURN(allocateStagingBuffer(fs, &stagingBuffer, 1), "Failed to allocate staging buffer\n");
+
+    // Search existing directory blocks for space
+    uint32_t numBlocks = (dirInode->szLower + blkSize - 1) / blkSize;
+    if (numBlocks > 12) numBlocks = 12;
+
+    for (uint32_t b = 0; b < numBlocks; b++) {
+        if (dirInode->blockIdx[b] == 0) continue;
+
+        CHECK_OK_OR_RETURN(readExt2BlockBlocking(fs, (uint8_t *)stagingBuffer.virtualAddr,
+                           dirInode->blockIdx[b], 1), "Failed to read dir block\n");
+
+        uint64_t offset = 0;
+        while (offset < blkSize) {
+            Ext2DirectoryEntry *ent = (Ext2DirectoryEntry *)(stagingBuffer.virtualAddr + offset);
+            if (ent->size == 0) break;
+
+            // Calculate actual size needed by this existing entry
+            uint16_t actualSize = ((sizeof(Ext2DirectoryEntry) + ent->nameLen + 3) / 4) * 4;
+            uint16_t freeSpace = ent->size - actualSize;
+
+            if (freeSpace >= newEntrySize) {
+                // Split this entry: shrink existing, insert new after it
+                uint16_t oldSize = ent->size;
+                ent->size = actualSize;
+
+                Ext2DirectoryEntry *newEnt = (Ext2DirectoryEntry *)(stagingBuffer.virtualAddr + offset + actualSize);
+                newEnt->inode = newInodeNum;
+                newEnt->size = oldSize - actualSize;
+                newEnt->nameLen = nameLen;
+                newEnt->type = type;
+                FCL_memcpy(newEnt->name, name, nameLen);
+
+                CHECK_OK_OR_RETURN(writeExt2BlockBlocking(fs, (uint8_t *)stagingBuffer.virtualAddr,
+                                   dirInode->blockIdx[b], 1), "Failed to write dir block\n");
+
+                pFreeMemDescriptor(&stagingBuffer);
+                return STATUS_OK;
+            }
+
+            offset += ent->size;
+        }
+    }
+
+    // No space in existing blocks - allocate a new one
+    if (numBlocks >= 12) {
+        pFreeMemDescriptor(&stagingBuffer);
+        return STATUS_UNSUPPORTED;
+    }
+
+    uint32_t newBlockIdx = 0;
+    TCStatus allocStatus = ext2AllocBlock(fs, &newBlockIdx);
+    if (allocStatus != STATUS_OK) {
+        pFreeMemDescriptor(&stagingBuffer);
+        return allocStatus;
+    }
+
+    // Zero the new block and write the single entry
+    FCL_memset((uint8_t *)stagingBuffer.virtualAddr, 0, blkSize);
+
+    Ext2DirectoryEntry *newEnt = (Ext2DirectoryEntry *)stagingBuffer.virtualAddr;
+    newEnt->inode = newInodeNum;
+    newEnt->size = blkSize;
+    newEnt->nameLen = nameLen;
+    newEnt->type = type;
+    FCL_memcpy(newEnt->name, name, nameLen);
+
+    CHECK_OK_OR_RETURN(writeExt2BlockBlocking(fs, (uint8_t *)stagingBuffer.virtualAddr,
+                       newBlockIdx, 1), "Failed to write new dir block\n");
+
+    dirInode->blockIdx[numBlocks] = newBlockIdx;
+    dirInode->szLower += blkSize;
+    dirInode->numDiskSectors += blkSize / 512;
+
+    // Persist parent directory inode
+    CHECK_OK_OR_RETURN(writeExt2InodeToDisk(fs, dirInodeNum, dirInode), "Failed to write dir inode\n");
+
+    pFreeMemDescriptor(&stagingBuffer);
     return STATUS_OK;
 }
 
@@ -518,15 +997,6 @@ cleanup:
     return foundInode;
 }
 
-// static const VFSSuperBlockOpTable EXT2SuperBlockOpTable = {
-    // struct VFSInode *(*allocInode)(struct VFSSuperBlock *sb);
-    // void (*destroyInode)(struct VFSInode *);
-    // void (*freeInode)(struct VFSInode *);
-
-    // void (*dirtyInode) (struct VFSInode *, int flags);
-    // int (*writeInode) (struct VFSInode *);
-// };
-
 struct VFSSuperBlock *mountExt2FS(struct VFSFileSystemType *fsType, BlockDevice *bd, unsigned partitionId, void *data)
 {
     size_t startLBA = bd->mbr.partitions[partitionId].startLBA;
@@ -575,6 +1045,7 @@ struct VFSSuperBlock *mountExt2FS(struct VFSFileSystemType *fsType, BlockDevice 
     *vfsSb = (VFSSuperBlock){
         .ops = &ext2SuperBlockOps,
         .underlying = fs,
+        .rootDentry = NULL,
     };
 
     // Read root inode (inode 2 in ext2)
@@ -591,10 +1062,14 @@ struct VFSSuperBlock *mountExt2FS(struct VFSFileSystemType *fsType, BlockDevice 
     CHECK_OR_RETURN_VAL(ext2FillVfsInode(fs, rootExt2Inode, rootInodeNum, rootInode, vfsSb) == STATUS_OK,
                         NULL, "Failed to fill root VFS inode\n");
 
+    // Create root dentry and attach to superblock
+    VFSDEntry *rootDentry = createMountDEntry(rootInode);
+    CHECK_OR_RETURN_VAL(rootDentry != NULL, NULL, "Failed to create root dentry\n");
+    vfsSb->rootDentry = rootDentry;
+
     printf("Ext2 filesystem mounted successfully\n");
     printf("  Root inode: %lu, mode: 0x%lx, size: %lu bytes\n",
            rootInode->ino, rootInode->mode, rootInode->size);
 
-    dumpExt2FS(fs);
     return vfsSb;
 }

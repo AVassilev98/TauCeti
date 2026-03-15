@@ -5,6 +5,8 @@
 #include "regutils.h"
 #include "stdbool.h"
 #include "scheduler.h"
+#include "syscall.h"
+#include "kerneldef.h"
 
 static const char *interrupt_translation_table[] = 
 {
@@ -105,8 +107,14 @@ void handle_exception()
                 break;
             case SUPERVISOR_CAUSE_EXCEPTION_CODE_AMO_ACCESS_FAULT: 
                 break;
-            case SUPERVISOR_CAUSE_EXCEPTION_CODE_U_ENVIRONMENT_CALL: 
+            case SUPERVISOR_CAUSE_EXCEPTION_CODE_U_ENVIRONMENT_CALL:
+            {
+                TrapFrame *tf = (TrapFrame *)TRAP_FRAME_ADDRESS;
+                tf->sepcAddress += 4; // advance past ecall
+                tf->a0 = (uint64_t)handle_syscall(tf);
+                schedule();
                 break;
+            }
             case SUPERVISOR_CAUSE_EXCEPTION_CODE_S_ENVIRONMENT_CALL: 
                 break;
             case SUPERVISOR_CAUSE_EXCEPTION_CODE_INST_PAGE_FAULT: 

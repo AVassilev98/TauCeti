@@ -66,6 +66,7 @@ typedef struct TrapFrame
 typedef struct ProcessMemRange
 {
     uintptr_t startAddress;
+    uintptr_t physicalAddress;
     size_t numPages;
 } ProcessMemRange;
 
@@ -85,8 +86,9 @@ typedef struct ProcessInfo
     size_t pid;
     PageTable *pageTable;
     TrapFrame *trapFrame;
-    ProcessMemRangeInfo *memRanges;
+    ProcessMemRangeInfo memRanges;
 } ProcessInfo;
 
 ProcessInfo *createProcess(ProcessMemRangeInfo *processMemoryRanges);
+TCStatus tryCreateProcessFromFlatBinary(char *path, ProcessInfo *outProc);
 void destroyProcess(ProcessInfo *process);

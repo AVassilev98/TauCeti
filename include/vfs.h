@@ -61,10 +61,19 @@ struct stat {
     uint64_t  st_blocks;  // Number of 512B blocks allocated
 };
 
+typedef struct VFSSuperBlockOpTable VFSSuperBlockOpTable;
+typedef struct BlockDevice BlockDevice;
+typedef struct VFSSuperBlock VFSSuperBlock;
+typedef struct VFSInode VFSInode;
+typedef struct VFSDEntryMetadata VFSDEntryMetadata;
+typedef struct VFSDEntry VFSDEntry;
+
 typedef struct VFSSuperBlock {
     void *underlying;
     const struct VFSSuperBlockOpTable *ops;
+    struct VFSDEntry *rootDentry;           // Root dentry for this filesystem
 } VFSSuperBlock;
+
 
 typedef struct VFSFileSystemType {
     const FCL_StringView *name;

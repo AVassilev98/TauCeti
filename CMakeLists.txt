@@ -40,6 +40,7 @@ add_executable(TauCeti
     src/ext2.c
     src/vfs_test.c
     src/ext2_loader.c
+    src/syscall.c
 )
 
 add_dependencies(TauCeti

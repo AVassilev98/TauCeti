@@ -88,15 +88,32 @@ VFSDEntry *vfsDEntryLookup(VFSDEntry *parent, const char *name)
         return NULL;
     }
 
-    // Create a temporary dentry for lookup
-    VFSDEntry temp = {
+    // Allocate a dentry with the lookup name
+    FCL_String *nameStr = FCL_String_copy_cstr(getGenericKernelAllocator(), name, VFS_INODE_NAME_MAXSIZE);
+    if (!nameStr) { return NULL; }
+
+    VFSDEntry *entry = vmalloc(sizeof(VFSDEntry));
+    if (!entry) {
+        FCL_String_destroy(nameStr);
+        return NULL;
+    }
+
+    *entry = (VFSDEntry){
         .parent = parent,
-        .name = NULL,
+        .name = nameStr,
         .inode = NULL,
-        .refcnt = 0
+        .refcnt = 0,
     };
 
-    return parent->inode->ops->lookup(parent->inode, &temp, 0);
+    VFSDEntry *result = parent->inode->ops->lookup(parent->inode, entry, 0);
+    if (!result) {
+        FCL_String_destroy(nameStr);
+        vfree(entry);
+        return NULL;
+    }
+
+    parent->refcnt++;
+    return result;
 }
 
 // ====================
@@ -348,11 +365,60 @@ TCStatus vfsPathWalk(const char *pathname, VFSDEntry *root, VFSDEntry **result)
     CHECK_OR_RETURN_VAL(root != NULL, STATUS_INVALID_ARG, "Root dentry is NULL\n");
     CHECK_OR_RETURN_VAL(result != NULL, STATUS_INVALID_ARG, "Result pointer is NULL\n");
 
-    // Simple implementation - just return root for now
-    // TODO: Implement proper path walking with component resolution
-    *result = root;
-    vfsDEntryGet(root);
+    VFSDEntry *current = root;
+    const char *p = pathname;
 
+    // Skip leading slash
+    while (*p == '/') { p++; }
+
+    // Empty path or just "/" means root
+    if (*p == '\0') {
+        *result = root;
+        vfsDEntryGet(root);
+        return STATUS_OK;
+    }
+
+    while (*p != '\0') {
+        // Extract the next path component
+        const char *compStart = p;
+        while (*p != '/' && *p != '\0') { p++; }
+        size_t compLen = p - compStart;
+
+        // Skip trailing slashes
+        while (*p == '/') { p++; }
+
+        // Skip "." (current directory)
+        if (compLen == 1 && compStart[0] == '.') {
+            continue;
+        }
+
+        // Handle ".." (parent directory)
+        if (compLen == 2 && compStart[0] == '.' && compStart[1] == '.') {
+            if (current->parent) {
+                current = current->parent;
+            }
+            continue;
+        }
+
+        // Build a null-terminated component name
+        char component[VFS_INODE_NAME_MAXSIZE];
+        if (compLen >= VFS_INODE_NAME_MAXSIZE) {
+            return STATUS_INVALID_ARG;
+        }
+        FCL_memcpy(component, compStart, compLen);
+        component[compLen] = '\0';
+
+        // Look up this component in the current directory
+        VFSDEntry *child = vfsDEntryLookup(current, component);
+        if (!child) {
+            return STATUS_NOT_FOUND;
+        }
+
+        current = child;
+    }
+
+    *result = current;
+    vfsDEntryGet(current);
     return STATUS_OK;
 }
 
@@ -361,9 +427,26 @@ TCStatus vfsPathLookup(const char *pathname, unsigned int flags, VFSPath *result
     CHECK_OR_RETURN_VAL(pathname != NULL, STATUS_INVALID_ARG, "Pathname is NULL\n");
     CHECK_OR_RETURN_VAL(result != NULL, STATUS_INVALID_ARG, "Result pointer is NULL\n");
 
-    // TODO: Get the appropriate root from context
-    // For now, this is a stub
-    return STATUS_UNSUPPORTED;
+    VFSContext *ctx = getVFSContext();
+    CHECK_OR_RETURN_VAL(ctx != NULL, STATUS_INVALID_STATE, "VFS context not initialized\n");
+
+    // Find the root mountpoint
+    FCL_VFSMountpoint_DListNode *node = ctx->mountPointList.head;
+    CHECK_OR_RETURN_VAL(node != NULL, STATUS_NOT_FOUND, "No filesystems mounted\n");
+
+    // Use the first mountpoint as root (TODO: longest-prefix match for nested mounts)
+    VFSMountpoint *mnt = &node->data;
+    CHECK_OR_RETURN_VAL(mnt->rootDentry != NULL, STATUS_INVALID_STATE, "Mountpoint has no root dentry\n");
+
+    VFSDEntry *found = NULL;
+    TCStatus status = vfsPathWalk(pathname, mnt->rootDentry, &found);
+    if (status != STATUS_OK) {
+        return status;
+    }
+
+    result->dentry = found;
+    result->mnt = mnt;
+    return STATUS_OK;
 }
 
 // ====================
@@ -415,11 +498,34 @@ int vfsOpen(const char *pathname, int flags, mode_t mode)
         return -1;
     }
 
-    // TODO: Implement full path resolution
-    // For now, this is a basic stub
-    printf("vfsOpen: %s (flags=%x, mode=%x)\n", pathname, flags, mode);
+    // Resolve the path to an inode
+    VFSPath path = {};
+    if (vfsPathLookup(pathname, 0, &path) != STATUS_OK) {
+        return -1;
+    }
 
-    return -1; // Not implemented yet
+    // Allocate a file structure
+    VFSFile *file = vfsFileAlloc();
+    if (!file) {
+        vfsDEntryPut(path.dentry);
+        return -1;
+    }
+
+    // Open the file
+    if (vfsFileOpen(file, path.dentry, flags) != STATUS_OK) {
+        vfsFileFree(file);
+        vfsDEntryPut(path.dentry);
+        return -1;
+    }
+
+    // Allocate a file descriptor
+    int fd = vfsFdAlloc(&g_fdTable, file, 0);
+    if (fd < 0) {
+        vfsFileClose(file);
+        return -1;
+    }
+
+    return fd;
 }
 
 ssize_t vfsRead(int fd, void *buf, size_t count)
@@ -546,9 +652,30 @@ int vfsReaddir(int fd, void *dirent, filldir_t filldir)
 
 int vfsStat(const char *pathname, struct stat *statbuf)
 {
-    // TODO: Implement stat
-    printf("vfsStat: %s\n", pathname);
-    return -1;
+    if (!statbuf) { return -1; }
+
+    VFSPath path = {};
+    if (vfsPathLookup(pathname, 0, &path) != STATUS_OK) {
+        return -1;
+    }
+
+    VFSInode *inode = path.dentry->inode;
+    statbuf->st_dev = 0;
+    statbuf->st_ino = inode->ino;
+    statbuf->st_mode = inode->mode;
+    statbuf->st_nlink = inode->nlink;
+    statbuf->st_uid = inode->uid;
+    statbuf->st_gid = inode->gid;
+    statbuf->st_rdev = inode->rdev;
+    statbuf->st_size = inode->size;
+    statbuf->st_atime = inode->atime;
+    statbuf->st_mtime = inode->mtime;
+    statbuf->st_ctime = inode->ctime;
+    statbuf->st_blksize = 4096;
+    statbuf->st_blocks = (inode->size + 511) / 512;
+
+    vfsDEntryPut(path.dentry);
+    return 0;
 }
 
 int vfsFstat(int fd, struct stat *statbuf)
@@ -620,15 +747,44 @@ TCStatus vfsMount(const char *source, const char *target, const char *fstype,
 {
     VFSContext *ctx = getVFSContext();
     CHECK_OR_RETURN_VAL(ctx != NULL, STATUS_INVALID_STATE, "VFS context not initialized\n");
+    CHECK_OR_RETURN_VAL(fstype != NULL, STATUS_INVALID_ARG, "Filesystem type is NULL\n");
 
-    // TODO: Implement mount logic
-    // 1. Find filesystem type in registered filesystems
-    // 2. Call mount callback
-    // 3. Create mountpoint
-    // 4. Add to mountpoint list
+    // 1. Find the registered filesystem type
+    FCL_StringView fstypeView = { .data = fstype, .len = FCL_strlen(fstype) };
+    VFSFileSystemType *foundFS = NULL;
 
-    printf("vfsMount: source=%s, target=%s, fstype=%s\n", source, target, fstype);
-    return STATUS_UNSUPPORTED;
+    for (FCL_VFSFileSystemType_DListNode *node = ctx->registeredFileSystems.head;
+         node != NULL; node = node->next) {
+        if (FCL_StringView_eql(node->data.name, &fstypeView)) {
+            foundFS = &node->data;
+            break;
+        }
+    }
+    CHECK_OR_RETURN_VAL(foundFS != NULL, STATUS_NOT_FOUND, "Filesystem type '%s' not registered\n", fstype);
+    CHECK_OR_RETURN_VAL(foundFS->mount != NULL, STATUS_UNSUPPORTED, "Filesystem has no mount callback\n");
+
+    // 2. Call the filesystem mount callback
+    // data is expected to contain the BlockDevice and partition info
+    BlockDevice *bd = (BlockDevice *)data;
+    CHECK_OR_RETURN_VAL(bd != NULL, STATUS_INVALID_ARG, "Block device is NULL\n");
+
+    VFSSuperBlock *sb = foundFS->mount(foundFS, bd, mountflags, NULL);
+    CHECK_OR_RETURN_VAL(sb != NULL, STATUS_INVALID_STATE, "Filesystem mount failed\n");
+    CHECK_OR_RETURN_VAL(sb->rootDentry != NULL, STATUS_INVALID_STATE, "Filesystem did not create root dentry\n");
+
+    // 3. Create mountpoint and add to list
+    FCL_VFSMountpoint_DListNode *mntNode = FCL_VFSMountpoint_dlist_node_make(&ctx->mountPointList);
+    CHECK_OR_RETURN_VAL(mntNode != NULL, STATUS_BAD_ALLOC, "Failed to allocate mountpoint node\n");
+
+    mntNode->data = (VFSMountpoint){
+        .rootDentry = sb->rootDentry,
+        .sb = sb,
+    };
+
+    FCL_VFSMountpoint_dlist_append_node(&ctx->mountPointList, mntNode);
+
+    printf("vfsMount: mounted %s on %s (type %s)\n", source, target, fstype);
+    return STATUS_OK;
 }
 
 TCStatus vfsUmount(const char *target, int flags)

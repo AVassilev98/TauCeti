@@ -17,6 +17,8 @@
 #include "mmu.h"
 #include "scheduler.h"
 #include "virtio.h"
+#include "block-device.h"
+#include "vfs.h"
 
 const volatile uint64_t smth = 3;
 uint8_t kernelStacks[NUM_CORES][KERN_STACK_SZ];
@@ -100,13 +102,13 @@ void initkernelProcess(ProcessInfo *kernelProcess)
 }
 
 // Jump here from entry.S
- __attribute__((__aligned__(4))) void main()
+ __attribute__((__aligned__(4))) TCStatus main()
 {
     printf("Entering TauCeti OS Supervisor Mode\n");
     setupSupervisorExceptions();
     initializeMMU();
     initPhysicalMemoryAllocator();
-    initAllocator(); 
+    initAllocator();
 
     uint32_t xRes = 0;
     uint32_t yRes = 0;
@@ -133,21 +135,34 @@ void initkernelProcess(ProcessInfo *kernelProcess)
 
     framebuffer = (volatile uint32_t *)framebuffer_request.response->framebuffers[0]->address;
 
+    CHECK_OK_OR_RETURN(initializeVFSContext(getGenericKernelAllocator()), "Failed to init VFS context\n");
+
     virtIODeviceGroupInitialize();
     blockDeviceGroupInitialize();
-    // ProcessInfo kernelProcess = {};
-    // initkernelProcess(&kernelProcess);
 
-    // enableInterrupts();
-    // ProcessMemRangeInfo processMemoryRanges1 = {};
-    // ProcessMemRangeInfo processMemoryRanges2 = {};
-    // ProcessInfo *p1 = createProcess(&processMemoryRanges1);
-    // ProcessInfo *p2 = createProcess(&processMemoryRanges2);
+    // Mount discovered ext2 filesystems with the VFS
+    BlockDeviceGroup *bdGroup = getBlockDeviceGroup();
+    for (size_t i = 0; i < bdGroup->numDevices; i++) {
+        if (bdGroup->mounted[i] && bdGroup->superblocks[i]) {
+            VFSSuperBlock *sb = bdGroup->superblocks[i];
+            if (sb->rootDentry) {
+                VFSContext *ctx = getVFSContext();
+                FCL_VFSMountpoint_DListNode *mntNode = FCL_VFSMountpoint_dlist_node_make(&ctx->mountPointList);
+                if (mntNode) {
+                    mntNode->data = (VFSMountpoint){ .rootDentry = sb->rootDentry, .sb = sb };
+                    FCL_VFSMountpoint_dlist_append_node(&ctx->mountPointList, mntNode);
+                    printf("Registered ext2 mount for block device %zu\n", i);
+                }
+            }
+        }
+    }
 
-    // initScheduler();
-    // schedulerAddProcess(p1);
-    // schedulerAddProcess(p2);
-    // schedule();
+    initScheduler();
+
+    ProcessInfo proc = {};
+    tryCreateProcessFromFlatBinary("/hello", &proc);
+    schedulerAddProcess(&proc);
+    schedule();
 
     const uint32_t colors[] = {0x00ff0000, 0x0000ff00, 0x000000ff, 0x00ffff00, 0x00ff00ff};
     uint32_t colorIdx = 0;

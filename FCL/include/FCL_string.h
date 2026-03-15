@@ -103,6 +103,7 @@ static inline FCL_String *FCL_String_copy_cstr(FCL_Allocator *allocator, const c
 
     ret->capacity = capacity;
     ret->len = len;
+    ret->allocator = allocator;
     FCL_memcpy(ret->data, str, len);
     return ret;
 }

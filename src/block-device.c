@@ -71,6 +71,7 @@ TCStatus blockDeviceGroupInitialize()
         }
 
         BlockDevice *blockDevice = &s_deviceGroup.blockDevices[s_deviceGroup.numDevices];
+        VFSSuperBlock *sb = s_deviceGroup.superblocks[s_deviceGroup.numDevices];
         CHECK_OK_OR_CONTINUE(bindVirtIOBlockDevice(&blockDevice->blockDevFnTable, virtioDevice), "Failed to bind VirtIO to block fn table\n");
         CHECK_OK_OR_CONTINUE(initMBR(blockDevice), "Could not init MBR\n");
 
@@ -80,8 +81,10 @@ TCStatus blockDeviceGroupInitialize()
             switch (partitionEntry->partitionType)
             {
                 case MBR_PARTITION_TYPE_LINUX:
-                    VFSSuperBlock *sb = mountExt2FS(NULL, blockDevice, i, NULL);
-                    vfs_simple_test(sb);
+                    sb = mountExt2FS(NULL, blockDevice, i, NULL);
+                    CHECK_OR_RETURN_VAL(sb != NULL, STATUS_RESOURCE_UNAVAILABLE, "Failed to mount EXT2 filesytem %u\n", blockDevice->mbr.signature);
+                    s_deviceGroup.superblocks[s_deviceGroup.numDevices] = sb;
+                    s_deviceGroup.mounted[s_deviceGroup.numDevices] = true;
                     break;
                 default:
                     break;

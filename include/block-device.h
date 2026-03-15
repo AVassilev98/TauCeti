@@ -2,6 +2,13 @@
 
 #include "utils.h"
 
+typedef struct MBRPartitionEntry MBRPartitionEntry;
+typedef struct BlockDeviceGeometry BlockDeviceGeometry;
+typedef struct IBlockDevice IBlockDevice;
+typedef struct BlockDevice BlockDevice;
+typedef struct BlockDeviceGroup BlockDeviceGroup;
+typedef struct VFSSuperBlock VFSSuperBlock;
+
 typedef struct __attribute__((packed)) MBRPartitionEntry {
     uint8_t  bootIndicator;    // 0x80 = bootable, 0x00 = non-bootable
     uint8_t  startCHS[3];      // Starting Cylinder-Head-Sector (legacy)
@@ -48,6 +55,9 @@ typedef struct BlockDeviceGroup
 {
     size_t numDevices;
     BlockDevice blockDevices[MAX_BLOCK_DEVICE_COUNT];
+    VFSSuperBlock *superblocks[MAX_BLOCK_DEVICE_COUNT];
+    bool mounted[MAX_BLOCK_DEVICE_COUNT];
 } BlockDeviceGroup;
 
 TCStatus blockDeviceGroupInitialize();
+BlockDeviceGroup *getBlockDeviceGroup();
