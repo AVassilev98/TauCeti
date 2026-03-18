@@ -5,7 +5,6 @@
 #include "regutils.h"
 #include "utils.h"
 #include "kalloc.h"
-#include "string.h"
 #include "stdbool.h"
 #include "printf.h"
 #include "limine.h"
@@ -61,8 +60,6 @@ TCStatus pagesMapToAddrPagingOff(VIRTUAL_ADDRESS_SV39 virt_addr, size_t numBytes
             {
                 PageTable *childTable = (PageTable *)pAllocFrame();
                 printf("Allocated page at address %p\n", childTable);
-                PageTable *childTableVirt = (PageTable *)((uintptr_t)childTable + getMMU()->hhdmOffset);
-                memset(childTableVirt->ptes, 0, sizeof(childTableVirt->ptes));
 
                 PHYSICAL_ADDRESS_SV39 childPhysAddr = (PHYSICAL_ADDRESS_SV39)childTable;
                 PAGE_TABLE_ENTRY_SV39 childPtrEntry = (PAGE_TABLE_PTR_SV39)childTable;
@@ -192,6 +189,25 @@ void dumpPageTable(MMU *mmu, PageTable *pageTable)
             }
 
         }
+    }
+}
+
+void dumpPage(PAGE *physPage)
+{
+    PAGE *virtPage = (PAGE *)(((uint8_t *)physPage) + getMMU()->hhdmOffset);
+
+    for (size_t i = 0; i < 4096; i += 64)
+    {
+        printf("%4x ", i);
+        for (size_t j = 0; j < 64; j++)
+        {
+            printf("%02hhx", virtPage->data[i + j]);
+            if ((j + 1) % 4 == 0)
+            {
+                printf(" ");
+            }
+        }
+        printf("%4x \n", i);
     }
 }
 

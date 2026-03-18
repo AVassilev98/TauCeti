@@ -1,10 +1,11 @@
-TOOLCHAIN := ../external/riscv-gnu-toolchain/bin
+TOOLCHAIN := ../build/_deps/riscv-gnu-toolchain-src/bin
 CC        := $(TOOLCHAIN)/riscv64-unknown-elf-gcc
 OBJCOPY   := $(TOOLCHAIN)/riscv64-unknown-elf-objcopy
 OBJDUMP   := $(TOOLCHAIN)/riscv64-unknown-elf-objdump
 READELF   := $(TOOLCHAIN)/riscv64-unknown-elf-readelf
+LD        := $(TOOLCHAIN)/riscv64-unknown-elf-ld
 
-CFLAGS := -march=rv32imac -mabi=ilp32 -O2 -Wall -Werror \
+CFLAGS :=  -O0 -Wall -Werror \
           -nostdlib -ffreestanding -fno-pic -no-pie
 LDFLAGS := -T user.ld
 
@@ -16,6 +17,10 @@ BINS := $(SRCS:.c=)
 
 all: $(BINS)
 	@echo "Built: $(BINS)"
+
+OBJDIR := build
+
+OBJS += $(OBJDIR)/$(wildcard *.o)
 
 # Compile to ELF and install to filesystem
 %: %.c

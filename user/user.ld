@@ -21,6 +21,8 @@ SECTIONS
         *(COMMON)
     }
 
+    _end = .;
+
     /DISCARD/ : {
         *(.eh_frame)
         *(.comment)

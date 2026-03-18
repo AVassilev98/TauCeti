@@ -4,3 +4,4 @@
 void schedule();
 void initScheduler();
 void schedulerAddProcess(ProcessInfo *process);
+ProcessInfo *schedulerGetCurrentProcess();

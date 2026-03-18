@@ -19,6 +19,7 @@
 #include "virtio.h"
 #include "block-device.h"
 #include "vfs.h"
+#include "syscall.h"
 
 const volatile uint64_t smth = 3;
 uint8_t kernelStacks[NUM_CORES][KERN_STACK_SZ];
@@ -75,7 +76,7 @@ void setupTimerInterrupts(uint64_t timebase)
     // Set our first timer interrupt
     uint64_t time = 0;
     GET_CSR_REG(TIME, time);
-    time += timebase; // 1 second from now
+    time += timebase * 5; // 1 second from now
     SET_CSR_REG(SUPERVISOR_TIME_COMPARE, time);
 
 }
@@ -135,6 +136,16 @@ void initkernelProcess(ProcessInfo *kernelProcess)
 
     framebuffer = (volatile uint32_t *)framebuffer_request.response->framebuffers[0]->address;
 
+    {
+        struct limine_framebuffer *fb = framebuffer_request.response->framebuffers[0];
+        size_t fbSize = fb->pitch * yRes;
+        uintptr_t fbPhysAddr = (uintptr_t)paddr(fb->address);
+        processSetFramebuffer(fbPhysAddr, fbSize);
+        syscallSetFramebufferInfo(
+            (volatile void *)USER_FRAMEBUFFER_ADDRESS,
+            xRes, yRes, fb->pitch, fb->bpp);
+    }
+
     CHECK_OK_OR_RETURN(initializeVFSContext(getGenericKernelAllocator()), "Failed to init VFS context\n");
 
     virtIODeviceGroupInitialize();
@@ -160,7 +171,7 @@ void initkernelProcess(ProcessInfo *kernelProcess)
     initScheduler();
 
     ProcessInfo proc = {};
-    tryCreateProcessFromELF("/hello", &proc);
+    tryCreateProcessFromELF("/doom", &proc);
     schedulerAddProcess(&proc);
     schedule();
 

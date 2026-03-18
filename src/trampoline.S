@@ -56,8 +56,10 @@ sd t0, 72(a0)
 ld sp, 248(a0)
 ld fp, 248(a0)
 
-# Load and jump to syscall
+# Load and jump to syscall, with ra set to user_restore so
+# handle_exception returns here instead of to the user's ra (which may be 0)
 ld t0, 256(a0)
+la ra, user_restore
 jr t0
     
 user_restore:

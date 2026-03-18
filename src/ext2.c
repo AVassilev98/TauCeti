@@ -376,6 +376,10 @@ static ssize_t ext2FileRead(VFSFile *file, char *buf, size_t count, loff_t *pos)
         return -1;
     }
 
+    MemoryDescriptor indirectBuffer = {};
+    bool indirectLoaded = false;
+    size_t ptrs_per_block = block_size / sizeof(uint32_t);
+
     while (bytes_read < to_read) {
         size_t block_idx = (offset + bytes_read) / block_size;
         size_t block_offset = (offset + bytes_read) % block_size;
@@ -385,13 +389,26 @@ static ssize_t ext2FileRead(VFSFile *file, char *buf, size_t count, loff_t *pos)
             chunk_size = to_read - bytes_read;
         }
 
-        // Only support direct blocks for now
-        if (block_idx >= 12) {
+        uint32_t physical_block;
+        if (block_idx < 12) {
+            physical_block = inode->blockIdx[block_idx];
+        } else if (block_idx < 12 + ptrs_per_block) {
+            // Single indirect block
+            if (!indirectLoaded) {
+                if (allocateStagingBuffer(fs, &indirectBuffer, 1) != STATUS_OK) break;
+                if (readExt2BlockBlocking(fs, (uint8_t *)indirectBuffer.virtualAddr,
+                                          inode->blockIdx[12], 1) != STATUS_OK) break;
+                indirectLoaded = true;
+            }
+            uint32_t *ptrs = (uint32_t *)indirectBuffer.virtualAddr;
+            physical_block = ptrs[block_idx - 12];
+        } else {
+            // Double/triple indirect not supported
             break;
         }
 
         if (readExt2BlockBlocking(fs, (uint8_t *)stagingBuffer.virtualAddr,
-                                   inode->blockIdx[block_idx], 1) != STATUS_OK) {
+                                   physical_block, 1) != STATUS_OK) {
             break;
         }
 
@@ -401,6 +418,7 @@ static ssize_t ext2FileRead(VFSFile *file, char *buf, size_t count, loff_t *pos)
         bytes_read += chunk_size;
     }
 
+    if (indirectLoaded) pFreeMemDescriptor(&indirectBuffer);
     pFreeMemDescriptor(&stagingBuffer);
     *pos = offset + bytes_read;
 

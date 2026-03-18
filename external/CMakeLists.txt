@@ -48,4 +48,19 @@ ExternalProject_Add(limine
     )
 set(limine_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/limine CACHE INTERNAL "")
 set(LIMINE_BINARY ${CMAKE_CURRENT_SOURCE_DIR}/limine/limine CACHE INTERNAL "")
+ExternalProject_Add(doomgeneric
+    GIT_REPOSITORY    https://github.com/ozkl/doomgeneric.git
+    GIT_TAG           master
+    GIT_SHALLOW       1
+    GIT_SUBMODULES    ""
+    UPDATE_DISCONNECTED TRUE
+    SOURCE_DIR        ${CMAKE_CURRENT_SOURCE_DIR}/doomgeneric
+    CONFIGURE_COMMAND ""
+    BUILD_COMMAND     ""
+    UPDATE_COMMAND    ""
+    INSTALL_COMMAND   ""
+    TEST_COMMAND      ""
+)
+set(DOOMGENERIC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/doomgeneric CACHE INTERNAL "")
+
 set(CMAKE_TOOLCHAIN_FILE ${CMAKE_CURRENT_SOURCE_DIR}/riscv-toolchain.cmake CACHE INTERNAL "")

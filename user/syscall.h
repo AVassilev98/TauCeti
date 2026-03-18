@@ -1,7 +1,30 @@
 #pragma once
 
-#define SYS_EXIT  0
-#define SYS_WRITE 1
+#define SYS_EXIT            0
+#define SYS_WRITE           1
+#define SYS_FRAMEBUFFER_INFO 2
+#define SYS_SLEEP           3
+#define SYS_TICKS           4
+
+typedef struct FramebufferInfo
+{
+    unsigned int address;
+    unsigned int width;
+    unsigned int height;
+    unsigned int pitch;
+    unsigned int bpp;
+} FramebufferInfo;
+
+static inline long syscall0(long num)
+{
+    register long a7 asm("a7") = num;
+    register long a0 asm("a0");
+    asm volatile("ecall"
+        : "=r"(a0)
+        : "r"(a7)
+        : "memory");
+    return a0;
+}
 
 static inline long syscall1(long num, long a0)
 {
@@ -27,12 +50,27 @@ static inline long syscall3(long num, long a0, long a1, long a2)
     return arg0;
 }
 
-static inline void exit(int code)
+static inline void tc_exit(int code)
 {
     syscall1(SYS_EXIT, code);
 }
 
-static inline long write(int fd, const char *buf, unsigned long len)
+static inline long tc_write(int fd, const char *buf, unsigned long len)
 {
     return syscall3(SYS_WRITE, fd, (long)buf, (long)len);
+}
+
+static inline long get_framebuffer_info(FramebufferInfo *info)
+{
+    return syscall1(SYS_FRAMEBUFFER_INFO, (long)info);
+}
+
+static inline long sleep_ms(unsigned long ms)
+{
+    return syscall1(SYS_SLEEP, (long)ms);
+}
+
+static inline long get_ticks(void)
+{
+    return syscall0(SYS_TICKS);
 }

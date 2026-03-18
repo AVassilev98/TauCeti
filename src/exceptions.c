@@ -91,13 +91,17 @@ void handle_exception()
         uint64_t exception_code = FIELD_GET(stcause_val, SUPERVISOR_CAUSE, _EXCEPTION_CODE);
         printf("Exception signal received: %x - %s: %p\n", exception_code, exception_translation_table[exception_code], stval_val);
 
+        uint64_t sepc_val = 0;
+        GET_CSR_REG(SUPERVISOR_EXCEPTION_PROGRAM_COUNTER, sepc_val);
+        printf("  sepc: %p\n", sepc_val);
+
         switch(exception_code)
         {
-            case SUPERVISOR_CAUSE_EXCEPTION_CODE_INST_MISALIGNED: 
+            case SUPERVISOR_CAUSE_EXCEPTION_CODE_INST_MISALIGNED:
                 break;
-            case SUPERVISOR_CAUSE_EXCEPTION_CODE_INST_ACCESS_FAULT: 
+            case SUPERVISOR_CAUSE_EXCEPTION_CODE_INST_ACCESS_FAULT:
                 break;
-            case SUPERVISOR_CAUSE_EXCEPTION_CODE_INST_ILLEGAL: 
+            case SUPERVISOR_CAUSE_EXCEPTION_CODE_INST_ILLEGAL:
                 break;
             case SUPERVISOR_CAUSE_EXCEPTION_CODE_BREAKPOINT: 
                 break;
@@ -112,7 +116,6 @@ void handle_exception()
                 TrapFrame *tf = (TrapFrame *)TRAP_FRAME_ADDRESS;
                 tf->sepcAddress += 4; // advance past ecall
                 tf->a0 = (uint64_t)handle_syscall(tf);
-                schedule();
                 break;
             }
             case SUPERVISOR_CAUSE_EXCEPTION_CODE_S_ENVIRONMENT_CALL: 
@@ -126,5 +129,6 @@ void handle_exception()
             default:
                 printf("Unrecognized Exception!\n");
         }
+        schedule();
     }
 }

@@ -8,6 +8,7 @@ typedef enum ProcessRunState
     PROCESS_STATE_RUNNING,
     PROCESS_STATE_BLOCKED,
     PROCESS_STATE_READY,
+    PROCESS_STATE_SLEEPING,
 } ProcessRunState;
 
 typedef enum ProcessPriority
@@ -68,6 +69,7 @@ typedef struct ProcessMemRange
     uintptr_t startAddress;
     uintptr_t physicalAddress;
     size_t numPages;
+    bool writable;
 } ProcessMemRange;
 
 typedef struct ProcessMemRangeInfo
@@ -85,11 +87,13 @@ typedef struct ProcessInfo
     ProcessRunState runState;
     size_t pid;
     uintptr_t entryPoint;
+    uint64_t wakeTime;
     PageTable *pageTable;
     TrapFrame *trapFrame;
     ProcessMemRangeInfo memRanges;
 } ProcessInfo;
 
+void processSetFramebuffer(uintptr_t physAddr, size_t size);
 ProcessInfo *createProcess(ProcessMemRangeInfo *processMemoryRanges, uintptr_t entryPoint);
 TCStatus tryCreateProcessFromFlatBinary(char *path, ProcessInfo *outProc);
 TCStatus tryCreateProcessFromELF(char *path, ProcessInfo *outProc);

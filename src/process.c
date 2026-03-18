@@ -33,7 +33,8 @@ void mapProcessMemRangesIntoPageTable(ProcessMemRangeInfo *processMemoryRanges, 
         pagesMapToAddrPagingOff(processMemoryRanges->textRange.startAddress,
                                 processMemoryRanges->textRange.numPages * PAGE_SZ,
                                 processMemoryRanges->textRange.physicalAddress,
-                                (PageSettings){.read = true, .execute = true, .user = true},
+                                (PageSettings){.read = true, .execute = true, .user = true,
+                                               .write = processMemoryRanges->textRange.writable},
                                 pt);
     }
 
@@ -59,13 +60,36 @@ void mapProcessMemRangesIntoPageTable(ProcessMemRangeInfo *processMemoryRanges, 
     processMemoryRanges->stackRange.numPages = (PROCESS_DEFAULT_STACK_SIZE / PAGE_SZ);
 }
 
+static uintptr_t s_fbPhysAddr = 0;
+static size_t s_fbSize = 0;
+
+void processSetFramebuffer(uintptr_t physAddr, size_t size)
+{
+    s_fbPhysAddr = physAddr;
+    s_fbSize = size;
+}
+
+static void mapFramebufferIntoPageTable(PageTable *pt)
+{
+    if (s_fbPhysAddr != 0 && s_fbSize != 0)
+    {
+        pagesMapToAddrPagingOff(USER_FRAMEBUFFER_ADDRESS,
+                                PAGE_RND_UP(s_fbSize),
+                                s_fbPhysAddr,
+                                (PageSettings){.read = true, .write = true, .user = true},
+                                pt);
+    }
+}
+
 PageTable *prepareProcessPageTable(ProcessMemRangeInfo *processMemoryRanges)
 {
     PageTable *pt = (PageTable *)vaddr(pAllocFrame());
+    FCL_memset(pt->ptes, 0, sizeof(pt->ptes));
 
     mapKernelIntoPageTable(pt);
     mapTrapFrameIntoPageTable(pt);
     mapProcessMemRangesIntoPageTable(processMemoryRanges, pt);
+    mapFramebufferIntoPageTable(pt);
     return pt;
 }
 
@@ -155,76 +179,112 @@ TCStatus tryCreateProcessFromELF(char *path, ProcessInfo *outProc)
         .alignment = PAGE_SZ,
         .size = fileSize,
     };
-    pAllocMemDescriptor(&fileMemDesc);
+    CHECK_OK_OR_RETURN(pAllocMemDescriptor(&fileMemDesc), "Failed to allocate file buffer for ELF\n");
     loff_t fileOffset = 0;
     file.ops->read(&file, (char *)fileMemDesc.virtualAddr, fileSize, &fileOffset);
 
     uint8_t *fileData = (uint8_t *)fileMemDesc.virtualAddr;
-    Elf32_Ehdr *ehdr = (Elf32_Ehdr *)fileData;
+    Elf32_Ehdr *ehdr32 = (Elf32_Ehdr *)fileData;
 
-    // Validate ELF header
-    CHECK_OR_RETURN_VAL(ehdr->e_magic == ELF_MAGIC, STATUS_INVALID_ARG,
+    // Validate ELF header (class-agnostic fields are at the same offsets)
+    CHECK_OR_RETURN_VAL(ehdr32->e_magic == ELF_MAGIC, STATUS_INVALID_ARG,
         "Not an ELF file: %s\n", path);
-    CHECK_OR_RETURN_VAL(ehdr->e_class == ELFCLASS32, STATUS_INVALID_ARG,
-        "Not a 32-bit ELF: %s\n", path);
-    CHECK_OR_RETURN_VAL(ehdr->e_data == ELFDATA2LSB, STATUS_INVALID_ARG,
+    CHECK_OR_RETURN_VAL(ehdr32->e_class == ELFCLASS32 || ehdr32->e_class == ELFCLASS64,
+        STATUS_INVALID_ARG, "Unknown ELF class: %s\n", path);
+    CHECK_OR_RETURN_VAL(ehdr32->e_data == ELFDATA2LSB, STATUS_INVALID_ARG,
         "Not little-endian ELF: %s\n", path);
-    CHECK_OR_RETURN_VAL(ehdr->e_machine == EM_RISCV, STATUS_INVALID_ARG,
+    CHECK_OR_RETURN_VAL(ehdr32->e_machine == EM_RISCV, STATUS_INVALID_ARG,
         "Not a RISC-V ELF: %s\n", path);
 
-    uintptr_t entryPoint = ehdr->e_entry;
-    Elf32_Phdr *phdrs = (Elf32_Phdr *)(fileData + ehdr->e_phoff);
+    uint8_t elfClass = ehdr32->e_class;
+    uintptr_t entryPoint;
+    uint16_t phnum;
+    uint16_t phentsize;
+    uintptr_t phoff;
+
+    if (elfClass == ELFCLASS64)
+    {
+        Elf64_Ehdr *ehdr64 = (Elf64_Ehdr *)fileData;
+        entryPoint = (uintptr_t)ehdr64->e_entry;
+        phnum      = ehdr64->e_phnum;
+        phentsize  = ehdr64->e_phentsize;
+        phoff      = (uintptr_t)ehdr64->e_phoff;
+    }
+    else
+    {
+        entryPoint = (uintptr_t)ehdr32->e_entry;
+        phnum      = ehdr32->e_phnum;
+        phentsize  = ehdr32->e_phentsize;
+        phoff      = (uintptr_t)ehdr32->e_phoff;
+    }
+
     ProcessMemRangeInfo memRangeInfo = {};
 
     // Load PT_LOAD segments
-    for (uint16_t i = 0; i < ehdr->e_phnum; i++)
+    for (uint16_t i = 0; i < phnum; i++)
     {
-        Elf32_Phdr *phdr = &phdrs[i];
-        if (phdr->p_type != PT_LOAD)
+        uint32_t  p_type;
+        uint32_t  p_flags;
+        uintptr_t p_offset;
+        uintptr_t p_vaddr;
+        uintptr_t p_filesz;
+        uintptr_t p_memsz;
+
+        if (elfClass == ELFCLASS64)
+        {
+            Elf64_Phdr *ph = (Elf64_Phdr *)(fileData + phoff + i * phentsize);
+            p_type   = ph->p_type;
+            p_flags  = ph->p_flags;
+            p_offset = (uintptr_t)ph->p_offset;
+            p_vaddr  = (uintptr_t)ph->p_vaddr;
+            p_filesz = (uintptr_t)ph->p_filesz;
+            p_memsz  = (uintptr_t)ph->p_memsz;
+        }
+        else
+        {
+            Elf32_Phdr *ph = (Elf32_Phdr *)(fileData + phoff + i * phentsize);
+            p_type   = ph->p_type;
+            p_flags  = ph->p_flags;
+            p_offset = (uintptr_t)ph->p_offset;
+            p_vaddr  = (uintptr_t)ph->p_vaddr;
+            p_filesz = (uintptr_t)ph->p_filesz;
+            p_memsz  = (uintptr_t)ph->p_memsz;
+        }
+
+        if (p_type != PT_LOAD)
             continue;
 
         // Allocate pages for this segment
         MemoryDescriptor segDesc = {
             .alignment = PAGE_SZ,
-            .size = PAGE_RND_UP(phdr->p_memsz),
+            .size = PAGE_RND_UP(p_memsz),
         };
-        pAllocMemDescriptor(&segDesc);
+        CHECK_OK_OR_RETURN(pAllocMemDescriptor(&segDesc), "Failed to allocate pages for ELF segment\n");
 
         // Copy file data into the allocated pages
-        FCL_memcpy((void *)segDesc.virtualAddr, fileData + phdr->p_offset, phdr->p_filesz);
+        FCL_memcpy((void *)segDesc.virtualAddr, fileData + p_offset, p_filesz);
 
         // Zero out BSS portion (memsz > filesz)
-        if (phdr->p_memsz > phdr->p_filesz)
+        if (p_memsz > p_filesz)
         {
-            FCL_memset((void *)(segDesc.virtualAddr + phdr->p_filesz), 0,
-                       phdr->p_memsz - phdr->p_filesz);
+            FCL_memset((void *)(segDesc.virtualAddr + p_filesz), 0, p_memsz - p_filesz);
         }
 
-        // Determine which range this segment maps to based on flags
-        if (phdr->p_flags & PF_X)
-        {
-            memRangeInfo.textRange = (ProcessMemRange){
-                .startAddress = phdr->p_vaddr,
-                .physicalAddress = segDesc.physicalAddr,
-                .numPages = PAGE_RND_UP(phdr->p_memsz) / PAGE_SZ,
-            };
-        }
-        else if (phdr->p_flags & PF_W)
-        {
-            memRangeInfo.dataRange = (ProcessMemRange){
-                .startAddress = phdr->p_vaddr,
-                .physicalAddress = segDesc.physicalAddr,
-                .numPages = PAGE_RND_UP(phdr->p_memsz) / PAGE_SZ,
-            };
-        }
+        // Determine which range this segment maps to based on flags.
+        // A segment with PF_X goes to textRange; if it also has PF_W (e.g. a
+        // single combined RWE segment), record that so we can map it writable.
+        ProcessMemRange segRange = {
+            .startAddress    = p_vaddr,
+            .physicalAddress = segDesc.physicalAddr,
+            .numPages        = PAGE_RND_UP(p_memsz) / PAGE_SZ,
+            .writable        = (p_flags & PF_W) != 0,
+        };
+        if (p_flags & PF_X)
+            memRangeInfo.textRange = segRange;
+        else if (p_flags & PF_W)
+            memRangeInfo.dataRange = segRange;
         else
-        {
-            memRangeInfo.roDataRange = (ProcessMemRange){
-                .startAddress = phdr->p_vaddr,
-                .physicalAddress = segDesc.physicalAddr,
-                .numPages = PAGE_RND_UP(phdr->p_memsz) / PAGE_SZ,
-            };
-        }
+            memRangeInfo.roDataRange = segRange;
     }
 
     // Free the file buffer

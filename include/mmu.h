@@ -64,5 +64,6 @@ inline static void *vaddr(void *paddr) { return (void *)((uintptr_t)paddr + getM
 inline static void *paddr(void *vaddr) { return (void *)((uintptr_t)vaddr - getMMU()->hhdmOffset); };
 
 void dumpPageTable(MMU *mmu, PageTable *pageTable);
+void dumpPage(PAGE *physPage);
 void enablePaging();
 void *mapDmaDevice(volatile void *phys_addr, size_t bytes);

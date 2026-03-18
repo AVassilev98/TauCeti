@@ -6,6 +6,7 @@
 #include "kerneldef.h"
 #include "regutils.h"
 #include "riscv.h"
+#include "FCL_string.h"
 
 #include "printf.h"
 #include "FCL_error.h"
@@ -20,10 +21,7 @@ uint8_t getHartID()
 
 void memset(void *src, uint64_t numBytes, uint8_t val)
 {
-    for (int i = 0; i < numBytes; i++)
-    {
-        ((uint8_t *)src)[i] = val;
-    }
+    FCL_memset(src, val, numBytes);
 }
 
 int strcmp(const char* s1, const char* s2)

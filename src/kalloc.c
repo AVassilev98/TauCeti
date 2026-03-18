@@ -3,7 +3,6 @@
 #include "riscv.h"
 #include "utils.h"
 #include "stddef.h"
-#include "string.h"
 #include "stdbool.h"
 #include "printf.h"
 #include "regutils.h"
@@ -277,7 +276,7 @@ void initPhysicalMemoryAllocator()
         pmaBitvecAllocationRange->endAddress = pmaBitvecEntry->offset + pmaBitvecAllocationRangeSizeBytes;
         
         uint8_t *bitVecVirtAddr = (uint8_t *)(pmaBitvecEntry->offset + mmu->hhdmOffset);
-        memset(bitVecVirtAddr, 0, bitVecReservedNumBytes);
+        FCL_memset(bitVecVirtAddr, 0, bitVecReservedNumBytes);
         bitVecVirtAddrBasePtr = bitVecVirtAddr;
     }
 
@@ -351,7 +350,11 @@ PAGE *pAllocFrame()
         break;
     }
     setBit(availablePmaRange->pageAllocationsBitVec, freePageBit, true);
-    return (PAGE *)(availablePmaRange->startAddress + (freePageBit * PAGE_SZ));
+    PAGE *page = (PAGE *)(availablePmaRange->startAddress + (freePageBit * PAGE_SZ));
+    PAGE *virtPage = (PAGE *)(((uint8_t *)page) + getMMU()->hhdmOffset);
+
+    FCL_memset(virtPage, 0, sizeof(PAGE));
+    return page;
 }
 
 void pFreeFrame(PAGE *pPage)
@@ -451,21 +454,22 @@ TCStatus pAllocMemDescriptor(MemoryDescriptor *memdesc)
         {
             if (availablePmaRange->pageAllocationsBitVec[j] == UINT8_MAX)
             {
+                numRemainingPages -= numContiguousPages;
+                numContiguousPages = 0;
+                if (numRemainingPages < numRequiredPages)
+                    break;
                 continue;
             }
             uint8_t negatedByte = ~availablePmaRange->pageAllocationsBitVec[j];
-            int bitPosition = 0;
-            for (;; bitPosition++, negatedByte >>= 1)
-            {   
+            for (int bitPosition = 0; bitPosition < 8; bitPosition++, negatedByte >>= 1)
+            {
                 if (   (numContiguousPages == 0)
                     && (negatedByte & 0x1)
                     && ((j * 8 + bitPosition) % pageAlignment))
                 {
                     numRemainingPages--;
                     if (numRemainingPages < numRequiredPages)
-                    {
-                        goto innerLoopExit;
-                    }
+                        break;
                 }
                 else if (negatedByte & 0x1)
                 {
@@ -481,13 +485,11 @@ TCStatus pAllocMemDescriptor(MemoryDescriptor *memdesc)
                     numRemainingPages -= numContiguousPages;
                     numContiguousPages = 0;
                     if (numRemainingPages < numRequiredPages)
-                    {
-                        goto innerLoopExit;
-                    }
+                        break;
                 }
             }
-        innerLoopExit:
-            continue;
+            if (numRemainingPages < numRequiredPages)
+                break;
         }
     }
 loopExit:
@@ -502,6 +504,8 @@ loopExit:
 
     memdesc->physicalAddr = availablePmaRange->startAddress + (freeRangeStartBit * PAGE_SZ);
     memdesc->virtualAddr = memdesc->physicalAddr + getMMU()->hhdmOffset;
+
+    FCL_memset((uint8_t *)memdesc->virtualAddr, 0, PAGE_RND_UP(memdesc->size));
 
     return STATUS_OK;
 }
