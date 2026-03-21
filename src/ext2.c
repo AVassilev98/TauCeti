@@ -376,9 +376,16 @@ static ssize_t ext2FileRead(VFSFile *file, char *buf, size_t count, loff_t *pos)
         return -1;
     }
 
-    MemoryDescriptor indirectBuffer = {};
-    bool indirectLoaded = false;
     size_t ptrs_per_block = block_size / sizeof(uint32_t);
+
+    // Cached indirect buffers (allocated on demand)
+    MemoryDescriptor indirectBuffer   = {};  // single indirect block (blockIdx[12])
+    MemoryDescriptor dblIndirBuffer   = {};  // double indirect table (blockIdx[13])
+    MemoryDescriptor dblLeafBuffer    = {};  // single indirect leaf under double indirect
+    bool indirectLoaded  = false;
+    bool dblIndirLoaded  = false;
+    bool dblLeafLoaded   = false;
+    size_t dblLeafOuter  = (size_t)-1;      // which outer index is in dblLeafBuffer
 
     while (bytes_read < to_read) {
         size_t block_idx = (offset + bytes_read) / block_size;
@@ -397,13 +404,42 @@ static ssize_t ext2FileRead(VFSFile *file, char *buf, size_t count, loff_t *pos)
             if (!indirectLoaded) {
                 if (allocateStagingBuffer(fs, &indirectBuffer, 1) != STATUS_OK) break;
                 if (readExt2BlockBlocking(fs, (uint8_t *)indirectBuffer.virtualAddr,
-                                          inode->blockIdx[12], 1) != STATUS_OK) break;
+                                          inode->blockIdxIndirect, 1) != STATUS_OK) break;
                 indirectLoaded = true;
             }
             uint32_t *ptrs = (uint32_t *)indirectBuffer.virtualAddr;
             physical_block = ptrs[block_idx - 12];
+        } else if (block_idx < 12 + ptrs_per_block + ptrs_per_block * ptrs_per_block) {
+            // Double indirect block
+            size_t di_idx    = block_idx - 12 - ptrs_per_block;
+            size_t outer_idx = di_idx / ptrs_per_block;
+            size_t inner_idx = di_idx % ptrs_per_block;
+
+            // Load the double indirect table once
+            if (!dblIndirLoaded) {
+                if (allocateStagingBuffer(fs, &dblIndirBuffer, 1) != STATUS_OK) break;
+                if (readExt2BlockBlocking(fs, (uint8_t *)dblIndirBuffer.virtualAddr,
+                                          inode->blockIdxDoubleIndirect, 1) != STATUS_OK) break;
+                dblIndirLoaded = true;
+            }
+
+            // Load the leaf indirect block when outer index changes
+            if (!dblLeafLoaded || dblLeafOuter != outer_idx) {
+                uint32_t *dbl_ptrs = (uint32_t *)dblIndirBuffer.virtualAddr;
+                uint32_t leaf_block = dbl_ptrs[outer_idx];
+                if (!dblLeafLoaded) {
+                    if (allocateStagingBuffer(fs, &dblLeafBuffer, 1) != STATUS_OK) break;
+                }
+                if (readExt2BlockBlocking(fs, (uint8_t *)dblLeafBuffer.virtualAddr,
+                                          leaf_block, 1) != STATUS_OK) break;
+                dblLeafLoaded = true;
+                dblLeafOuter  = outer_idx;
+            }
+
+            uint32_t *leaf_ptrs = (uint32_t *)dblLeafBuffer.virtualAddr;
+            physical_block = leaf_ptrs[inner_idx];
         } else {
-            // Double/triple indirect not supported
+            // Triple indirect not supported
             break;
         }
 
@@ -418,7 +454,9 @@ static ssize_t ext2FileRead(VFSFile *file, char *buf, size_t count, loff_t *pos)
         bytes_read += chunk_size;
     }
 
-    if (indirectLoaded) pFreeMemDescriptor(&indirectBuffer);
+    if (indirectLoaded)  pFreeMemDescriptor(&indirectBuffer);
+    if (dblIndirLoaded)  pFreeMemDescriptor(&dblIndirBuffer);
+    if (dblLeafLoaded)   pFreeMemDescriptor(&dblLeafBuffer);
     pFreeMemDescriptor(&stagingBuffer);
     *pos = offset + bytes_read;
 

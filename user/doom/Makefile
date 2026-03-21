@@ -5,7 +5,7 @@ SIZE      := $(TOOLCHAIN)/riscv64-unknown-elf-size
 
 DOOMGENERIC_DIR := ../../external/doomgeneric/doomgeneric
 
-CFLAGS := -march=rv64imac -mabi=lp64 -O2 -Wall \
+CFLAGS := -march=rv64imac -mabi=lp64 -g -Wall \
           -nostdlib -ffreestanding -fno-pic -no-pie \
           -DNORMALUNIX -DLINUX \
           -I$(DOOMGENERIC_DIR) -I..

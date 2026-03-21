@@ -67,13 +67,6 @@ static void out_char_fd(char c, int fd)
     tc_write(fd, &c, 1);
 }
 
-static void out_str_fd(const char *s, int fd)
-{
-    size_t len = 0;
-    const char *p = s;
-    while (*p++) len++;
-    tc_write(fd, s, len);
-}
 
 // ---- vsnprintf core ----
 
@@ -119,7 +112,7 @@ static void print_uint(struct print_ctx *ctx, unsigned long val, int base, int w
 
 static int do_printf(struct print_ctx *ctx, const char *fmt, va_list ap)
 {
-    if (!ctx || !fmt || !ctx->buf)
+    if (!ctx || !fmt)
     {
         return -1;
     }
@@ -161,22 +154,31 @@ static int do_printf(struct print_ctx *ctx, const char *fmt, va_list ap)
         case 'd': case 'i': {
             long val = is_long ? va_arg(ap, long) : va_arg(ap, int);
             if (val < 0) { ctx_putc(ctx, '-'); val = -val; }
-            print_uint(ctx, (unsigned long)val, 10, width, pad, 0);
+            // precision on integers = minimum digits (zero-padded)
+            int iw = (prec >= 0) ? prec : width;
+            char ip = (prec >= 0) ? '0' : pad;
+            print_uint(ctx, (unsigned long)val, 10, iw, ip, 0);
             break;
         }
         case 'u': {
             unsigned long val = is_long ? va_arg(ap, unsigned long) : va_arg(ap, unsigned int);
-            print_uint(ctx, val, 10, width, pad, 0);
+            int iw = (prec >= 0) ? prec : width;
+            char ip = (prec >= 0) ? '0' : pad;
+            print_uint(ctx, val, 10, iw, ip, 0);
             break;
         }
         case 'x': {
             unsigned long val = is_long ? va_arg(ap, unsigned long) : va_arg(ap, unsigned int);
-            print_uint(ctx, val, 16, width, pad, 0);
+            int iw = (prec >= 0) ? prec : width;
+            char ip = (prec >= 0) ? '0' : pad;
+            print_uint(ctx, val, 16, iw, ip, 0);
             break;
         }
         case 'X': {
             unsigned long val = is_long ? va_arg(ap, unsigned long) : va_arg(ap, unsigned int);
-            print_uint(ctx, val, 16, width, pad, 1);
+            int iw = (prec >= 0) ? prec : width;
+            char ip = (prec >= 0) ? '0' : pad;
+            print_uint(ctx, val, 16, iw, ip, 1);
             break;
         }
         case 'p': {
@@ -237,8 +239,13 @@ int snprintf(char *buf, size_t size, const char *fmt, ...)
 
 int vfprintf(FILE *f, const char *fmt, va_list ap)
 {
-    struct print_ctx ctx = { NULL, 0, 0, f ? f->fd : 1, 0 };
-    return do_printf(&ctx, fmt, ap);
+    char buf[2048];
+    struct print_ctx ctx = { buf, 0, sizeof(buf), -1, 0 };
+    int ret = do_printf(&ctx, fmt, ap);
+    size_t n = ctx.pos < sizeof(buf) ? ctx.pos : sizeof(buf) - 1;
+    if (n > 0)
+        tc_write(f ? f->fd : 1, buf, n);
+    return ret;
 }
 
 int fprintf(FILE *f, const char *fmt, ...)
@@ -268,8 +275,14 @@ int putchar(int c)
 
 int puts(const char *s)
 {
-    out_str_fd(s, 1);
-    out_char_fd('\n', 1);
+    // Write string + newline in two calls; each is a known length so
+    // sys_write doesn't need to guess where the string ends.
+    size_t len = 0;
+    const char *p = s;
+    while (*p++) len++;
+    tc_write(1, s, len);
+    char nl = '\n';
+    tc_write(1, &nl, 1);
     return 0;
 }
 
@@ -322,25 +335,51 @@ int sscanf(const char *str, const char *fmt, ...)
     return count;
 }
 
-// ---- File I/O stubs ----
-// These return failure - doom will fail to load WADs until real VFS syscalls exist
+// ---- File I/O ----
+
+#define MAX_USER_FILES 8
+static FILE _user_files[MAX_USER_FILES];
+static int  _user_files_inuse[MAX_USER_FILES];
 
 FILE *fopen(const char *path, const char *mode)
 {
-    (void)path; (void)mode;
-    return NULL;
+    int slot = -1;
+    for (int i = 0; i < MAX_USER_FILES; i++) {
+        if (!_user_files_inuse[i]) { slot = i; break; }
+    }
+    if (slot < 0) return NULL;
+
+    // doom only reads WADs; always open read-only (O_RDONLY = 0)
+    (void)mode;
+    long fd = tc_open(path, 0);
+    if (fd < 0) return NULL;
+
+    _user_files[slot].fd    = (int)fd;
+    _user_files[slot].eof   = 0;
+    _user_files[slot].error = 0;
+    _user_files_inuse[slot] = 1;
+    return &_user_files[slot];
 }
 
 int fclose(FILE *f)
 {
-    (void)f;
+    if (!f || f == stdin || f == stdout || f == stderr) return 0;
+    tc_close(f->fd);
+    for (int i = 0; i < MAX_USER_FILES; i++) {
+        if (&_user_files[i] == f) { _user_files_inuse[i] = 0; break; }
+    }
     return 0;
 }
 
 size_t fread(void *buf, size_t size, size_t nmemb, FILE *f)
 {
-    (void)buf; (void)size; (void)nmemb; (void)f;
-    return 0;
+    if (!f || !buf || f->eof || f->error) return 0;
+    size_t total = size * nmemb;
+    if (total == 0) return 0;
+    long n = tc_read_file(f->fd, buf, total);
+    if (n < 0) { f->error = 1; return 0; }
+    if (n == 0) { f->eof = 1; return 0; }
+    return (size_t)n / size;
 }
 
 size_t fwrite(const void *buf, size_t size, size_t nmemb, FILE *f)
@@ -355,14 +394,16 @@ size_t fwrite(const void *buf, size_t size, size_t nmemb, FILE *f)
 
 int fseek(FILE *f, long offset, int whence)
 {
-    (void)f; (void)offset; (void)whence;
-    return -1;
+    if (!f) return -1;
+    f->eof = 0;
+    long r = tc_lseek(f->fd, offset, whence);
+    return (r < 0) ? -1 : 0;
 }
 
 long ftell(FILE *f)
 {
-    (void)f;
-    return -1;
+    if (!f) return -1;
+    return (long)tc_lseek(f->fd, 0, 1); // SEEK_CUR = 1
 }
 
 int fflush(FILE *f)

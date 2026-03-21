@@ -38,11 +38,11 @@ static TCStatus virtIOPCIDeviceVirtQueueInit(VirtIODevice *device, uint8_t queue
         .alignment = PAGE_SZ,
     };
     queue->headerPoolDesc = (MemoryDescriptor){
-        .size = queue->queueSize + sizeof(VirtIOBlkReq),
+        .size = queue->queueSize * sizeof(VirtIOBlkReq),
         .alignment = PAGE_SZ,
     };
     queue->statusPoolDesc = (MemoryDescriptor){
-        .size = queue->queueSize + sizeof(uint8_t),
+        .size = queue->queueSize * sizeof(uint8_t),
         .alignment = PAGE_SZ,
     };
 
@@ -268,6 +268,8 @@ static TCStatus virtIOBlockDeviceParseDescriptorChain(VirtIODevice *device, uint
         numSectors++;
         descriptor = &queue->descriptorTable[descriptor->next];
     }
+    VirtIOBlkReq *hdr = (VirtIOBlkReq *)vaddr((void *)queue->descriptorTable[usedElem->id].addr);
+    uint8_t *reqStatus = (uint8_t *)vaddr((void *)descriptor->addr);
     if (writeReq)
     {
         CHECK_OR_RETURN_VAL(usedElem->len == 1, STATUS_INVALID_STATE, "Expected %08x bytes written for write request. Actual %08x\n", 1, usedElem->len);
@@ -275,11 +277,17 @@ static TCStatus virtIOBlockDeviceParseDescriptorChain(VirtIODevice *device, uint
     else
     {
         size_t expectedBytes = numSectors * geometry.sectorSize + 1;
-        CHECK_OR_RETURN_VAL(usedElem->len == expectedBytes, STATUS_INVALID_STATE, "Expected %08x bytes written for read request. Actual %08x\n", expectedBytes, usedElem->len);
+        if (usedElem->len != expectedBytes)
+        {
+            printf("VirtIO read len mismatch: sector=%llu numSectors=%u expected=%u actual=%u\n",
+                   (unsigned long long)hdr->sector, numSectors, (unsigned)expectedBytes, (unsigned)usedElem->len);
+            return STATUS_INVALID_STATE;
+        }
     }
-    uint8_t *reqStatus = (uint8_t *)vaddr((void *)descriptor->addr);
     if (*reqStatus != 0)
     {
+        printf("VirtIO device error: sector=%llu numSectors=%u reqStatus=%u\n",
+               (unsigned long long)hdr->sector, numSectors, (unsigned)*reqStatus);
         status = STATUS_INVALID_STATE;
     }
     return status;
@@ -349,8 +357,9 @@ static TCStatus virtIOBlockDeviceEnqueueRequest(VirtIODevice *device, size_t sec
         "Could not allocate enough descriptors\n");
 
     VirtIOQueue *queue = &device->queues[0];
-    VirtIOBlkReq *req = &queue->headerPool[queue->availableRing->idx];
-    volatile uint8_t *reqStatus = &queue->statusPool[queue->availableRing->idx];
+    uint16_t poolIdx = queue->availableRing->idx % queue->queueSize;
+    VirtIOBlkReq *req = &queue->headerPool[poolIdx];
+    volatile uint8_t *reqStatus = &queue->statusPool[poolIdx];
 
     *req = (VirtIOBlkReq){
         .type = reqType == VIRTIO_REQ_TYPE_READ ? VIRTIO_BLK_T_IN : VIRTIO_BLK_T_OUT,

@@ -42,6 +42,12 @@ ProcessInfo *schedulerGetCurrentProcess()
     return s_scheduler.currentProcess;
 }
 
+void schedulerTerminateCurrentProcess(void)
+{
+    // Null out the current process so schedule() won't push it back to the ready list
+    s_scheduler.currentProcess = NULL;
+}
+
 static void wakeSleepingProcesses()
 {
     uint64_t now = 0;

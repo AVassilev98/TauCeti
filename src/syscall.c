@@ -4,6 +4,7 @@
 #include "regutils.h"
 #include "cpuinfo.h"
 #include "scheduler.h"
+#include "vfs.h"
 
 static FramebufferInfo s_fbInfo;
 
@@ -19,7 +20,7 @@ void syscallSetFramebufferInfo(volatile void *addr, uint32_t width, uint32_t hei
 static int64_t sys_exit(TrapFrame *tf)
 {
     printf("Process called exit with code %lld\n", tf->a0);
-    // TODO: actually terminate the process
+    schedulerTerminateCurrentProcess();
     return 0;
 }
 
@@ -27,7 +28,7 @@ static int64_t sys_write(TrapFrame *tf)
 {
     // a0 = fd, a1 = buf pointer, a2 = length
     // For now, only support fd=1 (stdout)
-    if (tf->a0 == 1)
+    if (tf->a0 == 1 || tf->a0 == 2)
     {
         const char *buf = (const char *)tf->a1;
         size_t len = (size_t)tf->a2;
@@ -37,7 +38,9 @@ static int64_t sys_write(TrapFrame *tf)
         FIELD_SET_C(sstatus_val, SUPERVISOR_STATUS, _SUPERVISOR_USER_MEMORY, _READABLE);
         SET_CSR_REG(SUPERVISOR_STATUS, sstatus_val);
 
+        printf("Begin User Print\n");
         printf("%s", buf);
+        printf("End User Print\n");
 
         // Disable SUM again
         FIELD_SET_C(sstatus_val, SUPERVISOR_STATUS, _SUPERVISOR_USER_MEMORY, _NOT_READABLE);
@@ -100,6 +103,62 @@ static int64_t sys_ticks(void)
     return (int64_t)time;
 }
 
+static void sum_enable(uint64_t *sstatus_out)
+{
+    uint64_t sstatus_val = 0;
+    GET_CSR_REG(SUPERVISOR_STATUS, sstatus_val);
+    FIELD_SET_C(sstatus_val, SUPERVISOR_STATUS, _SUPERVISOR_USER_MEMORY, _READABLE);
+    SET_CSR_REG(SUPERVISOR_STATUS, sstatus_val);
+    *sstatus_out = sstatus_val;
+}
+
+static void sum_disable(uint64_t sstatus_val)
+{
+    FIELD_SET_C(sstatus_val, SUPERVISOR_STATUS, _SUPERVISOR_USER_MEMORY, _NOT_READABLE);
+    SET_CSR_REG(SUPERVISOR_STATUS, sstatus_val);
+}
+
+static int64_t sys_open(TrapFrame *tf)
+{
+    const char *path = (const char *)tf->a0;
+    int flags = (int)tf->a1;
+
+    uint64_t sstatus_val;
+    sum_enable(&sstatus_val);
+    int fd = vfsOpen(path, flags, 0);
+    sum_disable(sstatus_val);
+
+    return (int64_t)fd;
+}
+
+static int64_t sys_close(TrapFrame *tf)
+{
+    int fd = (int)tf->a0;
+    return (int64_t)vfsClose(fd);
+}
+
+static int64_t sys_read_file(TrapFrame *tf)
+{
+    int fd = (int)tf->a0;
+    void *buf = (void *)tf->a1;
+    size_t count = (size_t)tf->a2;
+
+    uint64_t sstatus_val;
+    sum_enable(&sstatus_val);
+    ssize_t n = vfsRead(fd, buf, count);
+    sum_disable(sstatus_val);
+
+    return (int64_t)n;
+}
+
+static int64_t sys_lseek(TrapFrame *tf)
+{
+    int fd = (int)tf->a0;
+    loff_t offset = (loff_t)tf->a1;
+    int whence = (int)tf->a2;
+    return (int64_t)vfsLseek(fd, offset, whence);
+}
+
 int64_t handle_syscall(TrapFrame *trapFrame)
 {
     int64_t syscall_num = (int64_t)trapFrame->a7;
@@ -116,6 +175,14 @@ int64_t handle_syscall(TrapFrame *trapFrame)
             return sys_sleep(trapFrame);
         case SYS_TICKS:
             return sys_ticks();
+        case SYS_OPEN:
+            return sys_open(trapFrame);
+        case SYS_CLOSE:
+            return sys_close(trapFrame);
+        case SYS_READ_FILE:
+            return sys_read_file(trapFrame);
+        case SYS_LSEEK:
+            return sys_lseek(trapFrame);
         default:
             printf("Unknown syscall: %lld\n", syscall_num);
             return -1;

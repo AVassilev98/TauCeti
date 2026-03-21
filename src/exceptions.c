@@ -1,5 +1,6 @@
 #include "exceptions.h"
 #include "cpuinfo.h"
+#include "mmu.h"
 #include "stdint.h"
 #include "riscv.h"
 #include "regutils.h"
@@ -36,12 +37,13 @@ static const char *exception_translation_table[] =
  
 static void _handleTimerInterrupt()
 {
+    static unsigned int count = 0;
     CPUInfo *cpuInfo = getCpuInfo();
     uint64_t time = 0;
     GET_CSR_REG(TIME, time);
     uint64_t secondsElapsed = time / cpuInfo->timebase;
 
-    printf("%llu seconds elapsed since boot\n", secondsElapsed);
+    printf("%llu seconds elapsed since boot INTR #%d\n", secondsElapsed, count);
     SET_CSR_REG(SUPERVISOR_TIME_COMPARE, time + cpuInfo->timebase / 10);
 
     uint64_t sip_val = 0;
@@ -122,7 +124,7 @@ void handle_exception()
                 break;
             case SUPERVISOR_CAUSE_EXCEPTION_CODE_INST_PAGE_FAULT: 
                 break;
-            case SUPERVISOR_CAUSE_EXCEPTION_CODE_LOAD_PAGE_FAULT: 
+            case SUPERVISOR_CAUSE_EXCEPTION_CODE_LOAD_PAGE_FAULT:
                 break;
             case SUPERVISOR_CAUSE_EXCEPTION_CODE_STORE_PAGE_FAULT: 
                 break;

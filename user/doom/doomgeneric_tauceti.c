@@ -101,8 +101,8 @@ static inline int ltoa(long val, char *buf, int bufsize)
 
 void _start()
 {
-    char *argv[] = { "doom", 0 };
-    doomgeneric_Create(1, argv);
+    char *argv[] = { "doom", "-playdemo", 0 };
+    doomgeneric_Create(2, argv);
 
     while (1)
     {
