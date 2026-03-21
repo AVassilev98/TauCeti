@@ -106,6 +106,13 @@ add_custom_target(always_rebuild_target ALL
 )
 
 if (${CMAKE_HOST_SYSTEM_NAME} MATCHES "Darwin")
+add_custom_target(MacPrereqs
+    COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/Mac_Prereqs.sh
+    COMMENT "Installing macOS prerequisites via Homebrew"
+)
+endif()
+
+if (${CMAKE_HOST_SYSTEM_NAME} MATCHES "Darwin")
 set (MKFS_SCRIPT ${CMAKE_SOURCE_DIR}/scripts/mkfs_mac.sh)
 else()
 set (MKFS_SCRIPT ${CMAKE_SOURCE_DIR}/scripts/mkfs.sh)
