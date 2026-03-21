@@ -68,20 +68,15 @@ typedef struct TrapFrame
 
 typedef struct ProcessMemRange
 {
+    PageSettings memoryRangeSettings;
     uintptr_t startAddress;
     uintptr_t physicalAddress;
     size_t numPages;
     bool writable;
 } ProcessMemRange;
 
-typedef struct ProcessMemRangeInfo
-{
-    ProcessMemRange textRange;
-    ProcessMemRange stackRange;
-    ProcessMemRange dataRange;
-    ProcessMemRange bssRange;
-    ProcessMemRange roDataRange;
-} ProcessMemRangeInfo;
+#define FCL_SLIST_TYPE ProcessMemRange
+#include "FCL_slist.h"
 
 typedef struct ProcessInfo
 {
@@ -92,11 +87,10 @@ typedef struct ProcessInfo
     uint64_t wakeTime;
     PageTable *pageTable;
     TrapFrame *trapFrame;
-    ProcessMemRangeInfo memRanges;
+    FCL_ProcessMemRange_SList *memRanges;
 } ProcessInfo;
 
 void processSetFramebuffer(uintptr_t physAddr, size_t size);
-ProcessInfo *createProcess(ProcessMemRangeInfo *processMemoryRanges, uintptr_t entryPoint);
-TCStatus tryCreateProcessFromFlatBinary(char *path, ProcessInfo *outProc);
+ProcessInfo *createProcess(FCL_ProcessMemRange_SList *processMemoryRanges, uintptr_t entryPoint);
 TCStatus tryCreateProcessFromELF(char *path, ProcessInfo *outProc);
 void destroyProcess(ProcessInfo *process);

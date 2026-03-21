@@ -61,6 +61,10 @@ TCStatus pagesMapToAddrPagingOff(VIRTUAL_ADDRESS_SV48 virt_addr, size_t numBytes
             {
                 PageTable *childTable = (PageTable *)pAllocFrame();
                 printf("Allocated page at address %p\n", childTable);
+                if (childTable == 0)
+                {
+                    printf("Oops\n");
+                }
 
                 PHYSICAL_ADDRESS_SV48 childPhysAddr = (PHYSICAL_ADDRESS_SV48)childTable;
                 PAGE_TABLE_ENTRY_SV48 childPtrEntry = (PAGE_TABLE_PTR_SV48)childTable;
@@ -169,7 +173,15 @@ VIRTUAL_ADDRESS_SV48 mapPhysToUser(PHYSICAL_ADDRESS_SV48 phys_addr, size_t numBy
             if (contiguous == numPages)
             {
                 pageSettings.user = true;
-                TCStatus status = pagesMapToAddrPagingOff(candidate, numBytes, phys_addr, pageSettings, page_table);
+                TCStatus status = STATUS_OK;
+                if (phys_addr == 0)
+                {
+                    status = pagesMapToAnyPagingOff(candidate, numBytes, pageSettings, page_table);
+                }
+                else
+                {
+                    status = pagesMapToAddrPagingOff(candidate, numBytes, phys_addr, pageSettings, page_table);
+                }
                 return status == STATUS_OK ? candidate : 0;
             }
         }
@@ -178,6 +190,12 @@ VIRTUAL_ADDRESS_SV48 mapPhysToUser(PHYSICAL_ADDRESS_SV48 phys_addr, size_t numBy
     printf("mapPhysToUser: no free user virtual address range of size %zu\n", numBytes);
     return 0;
 }
+
+VIRTUAL_ADDRESS_SV48 mapAnyToUser(size_t numBytes, PageSettings pageSettings, PageTable *page_table)
+{
+    return mapPhysToUser(0, numBytes, pageSettings, page_table);
+}
+
 
 PageTable *getKernelPageTable()
 {

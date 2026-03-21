@@ -21,46 +21,25 @@ void mapTrapFrameIntoPageTable(PageTable *pt)
     pagesMapToAnyPagingOff(TRAP_FRAME_ADDRESS, PAGE_SZ, (PageSettings){.read = true, .write = true}, pt);
 }
 
-void mapProcessMemRangesIntoPageTable(ProcessMemRangeInfo *processMemoryRanges, PageTable *pt)
+void mapProcessMemRangesIntoPageTable(FCL_ProcessMemRange_SList *processMemoryRanges, PageTable *pt)
 {
     pagesMapToAnyPagingOff(VIRT_ALLOC_MEM_START_OFFSET - PROCESS_DEFAULT_STACK_SIZE,
                             PROCESS_DEFAULT_STACK_SIZE,
                             (PageSettings){.read = true, .write = true, .user = true},
                             pt);
 
-    if (processMemoryRanges->textRange.numPages > 0)
-    {
-        pagesMapToAddrPagingOff(processMemoryRanges->textRange.startAddress,
-                                processMemoryRanges->textRange.numPages * PAGE_SZ,
-                                processMemoryRanges->textRange.physicalAddress,
-                                (PageSettings){.read = true, .execute = true, .user = true,
-                                               .write = processMemoryRanges->textRange.writable},
-                                pt);
-    }
 
-    if (processMemoryRanges->dataRange.numPages > 0)
+    FCL_ProcessMemRange_SListIterator it = FCL_ProcessMemRange_slist_begin(processMemoryRanges);
+    FCL_ProcessMemRange_SListIterator end = FCL_ProcessMemRange_slist_end(processMemoryRanges);
+    while(!FCL_ProcessMemRange_slist_iterator_eq(it, end))
     {
-        pagesMapToAddrPagingOff(processMemoryRanges->dataRange.startAddress,
-                                processMemoryRanges->dataRange.numPages * PAGE_SZ,
-                                processMemoryRanges->dataRange.physicalAddress,
-                                (PageSettings){.read = true, .write = true, .user = true},
-                                pt);
+        ProcessMemRange *segment = &it.ptr->data;
+        pagesMapToAddrPagingOff(segment->startAddress, segment->numPages * PAGE_SZ, segment->physicalAddress, segment->memoryRangeSettings, pt);
+        it = FCL_ProcessMemRange_slist_iterator_next(it);
     }
-
-    if (processMemoryRanges->roDataRange.numPages > 0)
-    {
-        pagesMapToAddrPagingOff(processMemoryRanges->roDataRange.startAddress,
-                                processMemoryRanges->roDataRange.numPages * PAGE_SZ,
-                                processMemoryRanges->roDataRange.physicalAddress,
-                                (PageSettings){.read = true, .user = true},
-                                pt);
-    }
-
-    processMemoryRanges->stackRange.startAddress = getMMU()->hhdmOffset;
-    processMemoryRanges->stackRange.numPages = (PROCESS_DEFAULT_STACK_SIZE / PAGE_SZ);
 }
 
-PageTable *prepareProcessPageTable(ProcessMemRangeInfo *processMemoryRanges)
+PageTable *prepareProcessPageTable(FCL_ProcessMemRange_SList *processMemoryRanges)
 {
     PageTable *pt = (PageTable *)vaddr(pAllocFrame());
     FCL_memset(pt->ptes, 0, sizeof(pt->ptes));
@@ -91,7 +70,7 @@ TCStatus initializeTrapFrame(ProcessInfo *process)
     return STATUS_OK;
 }
 
-ProcessInfo *createProcess(ProcessMemRangeInfo *processMemoryRanges, uintptr_t entryPoint)
+ProcessInfo *createProcess(FCL_ProcessMemRange_SList *processMemoryRanges, uintptr_t entryPoint)
 {
     ProcessInfo *process = vmalloc(sizeof(ProcessInfo));
     PageTable *pageTable = prepareProcessPageTable(processMemoryRanges);
@@ -103,44 +82,12 @@ ProcessInfo *createProcess(ProcessMemRangeInfo *processMemoryRanges, uintptr_t e
         .pid = pidCounter++,
         .entryPoint = entryPoint,
         .pageTable = pageTable,
+        .memRanges = processMemoryRanges
     };
-    FCL_memcpy(&process->memRanges, processMemoryRanges, sizeof(ProcessMemRangeInfo));
     swapPageTable(pageTable);
     
     initializeTrapFrame(process);
     return process;
-}
-
-TCStatus tryCreateProcessFromFlatBinary(char *path, ProcessInfo *outProc)
-{
-    VFSPath vfsPath;
-    VFSFile file = {};
-    CHECK_OK_OR_RETURN(vfsPathLookup(path, 0, &vfsPath),
-        "Did not find path;\n");
-    CHECK_OK_OR_RETURN(vfsFileOpen(&file, vfsPath.dentry, 0),
-        "Failed to open file;\n");
-    loff_t fileOffset = 0;
-    
-    MemoryDescriptor executableMemDescriptor = {
-        .alignment = PAGE_SZ,
-        .size = vfsPath.dentry->inode->size,
-    };
-    pAllocMemDescriptor(&executableMemDescriptor);
-    file.ops->read(&file, (char *)executableMemDescriptor.virtualAddr, vfsPath.dentry->inode->size, &fileOffset);
-
-    ProcessMemRangeInfo memRangeInfo = {
-        .textRange = {
-            .startAddress = PROCESS_START_PC,
-            .physicalAddress = executableMemDescriptor.physicalAddr,
-            .numPages = PAGE_RND_UP(vfsPath.dentry->inode->size) / PAGE_SZ,
-        }
-    };
-    
-    ProcessInfo *createdProcess = createProcess(&memRangeInfo, PROCESS_START_PC);
-    CHECK_OR_RETURN_VAL(createdProcess != NULL, STATUS_INVALID_ARG, "Failed to create process from file %s", path);
-
-    FCL_memcpy(outProc, createdProcess, sizeof(ProcessInfo));
-    return STATUS_OK;
 }
 
 TCStatus tryCreateProcessFromELF(char *path, ProcessInfo *outProc)
@@ -197,7 +144,8 @@ TCStatus tryCreateProcessFromELF(char *path, ProcessInfo *outProc)
         phoff      = (uintptr_t)ehdr32->e_phoff;
     }
 
-    ProcessMemRangeInfo memRangeInfo = {};
+    FCL_ProcessMemRange_SList *segmentList = vmalloc(sizeof(FCL_ProcessMemRange_SList));
+    FCL_ProcessMemRange_slist_init(getGenericKernelAllocator() ,segmentList);
 
     // Load PT_LOAD segments
     for (uint16_t i = 0; i < phnum; i++)
@@ -253,23 +201,26 @@ TCStatus tryCreateProcessFromELF(char *path, ProcessInfo *outProc)
         // A segment with PF_X goes to textRange; if it also has PF_W (e.g. a
         // single combined RWE segment), record that so we can map it writable.
         ProcessMemRange segRange = {
+            .memoryRangeSettings   = {
+                .execute    = (p_flags & PF_X),
+                .write      = (p_flags & PF_W),
+                .read       = true,
+                .user       = true,
+            },
             .startAddress    = p_vaddr,
             .physicalAddress = segDesc.physicalAddr,
             .numPages        = PAGE_RND_UP(p_memsz) / PAGE_SZ,
             .writable        = (p_flags & PF_W) != 0,
         };
-        if (p_flags & PF_X)
-            memRangeInfo.textRange = segRange;
-        else if (p_flags & PF_W)
-            memRangeInfo.dataRange = segRange;
-        else
-            memRangeInfo.roDataRange = segRange;
+        FCL_ProcessMemRange_SListNode *segmentNode = vmalloc(sizeof(FCL_ProcessMemRange_SListNode));
+        FCL_ProcessMemRange_slist_node_init(segmentNode, &segRange);
+        FCL_ProcessMemRange_slist_append_node(segmentList, segmentNode);
     }
 
     // Free the file buffer
     pFreeMemDescriptor(&fileMemDesc);
 
-    ProcessInfo *createdProcess = createProcess(&memRangeInfo, entryPoint);
+    ProcessInfo *createdProcess = createProcess(segmentList, entryPoint);
     CHECK_OR_RETURN_VAL(createdProcess != NULL, STATUS_INVALID_ARG, "Failed to create process from ELF %s", path);
 
     FCL_memcpy(outProc, createdProcess, sizeof(ProcessInfo));
