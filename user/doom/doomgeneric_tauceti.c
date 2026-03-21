@@ -12,7 +12,7 @@ void DG_Init()
     FramebufferInfo fb;
     get_framebuffer_info(&fb);
 
-    s_framebuffer = (uint32_t *)(unsigned long)fb.address;
+    s_framebuffer = (uint32_t *)(unsigned long long)fb.addr;
     s_screenWidth = fb.width;
 }
 

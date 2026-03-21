@@ -1,16 +1,19 @@
 #include "syscall.h"
+#include "mmu.h"
 #include "printf.h"
 #include "riscv.h"
 #include "regutils.h"
 #include "cpuinfo.h"
 #include "scheduler.h"
+#include "../user/syscall.h"
 #include "vfs.h"
 
-static FramebufferInfo s_fbInfo;
+static KFramebufferInfo s_fbInfo;
 
-void syscallSetFramebufferInfo(volatile void *addr, uint32_t width, uint32_t height, uint32_t pitch, uint16_t bpp)
+void syscallSetFramebufferInfo(uintptr_t physAddr, size_t size, uint32_t width, uint32_t height, uint32_t pitch, uint16_t bpp)
 {
-    s_fbInfo.address = (uint32_t)(uintptr_t)addr;
+    s_fbInfo.addr = physAddr;
+    s_fbInfo.size = size;
     s_fbInfo.width = width;
     s_fbInfo.height = height;
     s_fbInfo.pitch = pitch;
@@ -38,9 +41,7 @@ static int64_t sys_write(TrapFrame *tf)
         FIELD_SET_C(sstatus_val, SUPERVISOR_STATUS, _SUPERVISOR_USER_MEMORY, _READABLE);
         SET_CSR_REG(SUPERVISOR_STATUS, sstatus_val);
 
-        printf("Begin User Print\n");
-        printf("%s", buf);
-        printf("End User Print\n");
+        printf(buf);
 
         // Disable SUM again
         FIELD_SET_C(sstatus_val, SUPERVISOR_STATUS, _SUPERVISOR_USER_MEMORY, _NOT_READABLE);
@@ -55,13 +56,29 @@ static int64_t sys_framebuffer_info(TrapFrame *tf)
 {
     // a0 = pointer to user-side FramebufferInfo struct
     FramebufferInfo *userFbInfo = (FramebufferInfo *)tf->a0;
+    PageTable* pt = tf->process->pageTable;
 
     uint64_t sstatus_val = 0;
     GET_CSR_REG(SUPERVISOR_STATUS, sstatus_val);
     FIELD_SET_C(sstatus_val, SUPERVISOR_STATUS, _SUPERVISOR_USER_MEMORY, _READABLE);
     SET_CSR_REG(SUPERVISOR_STATUS, sstatus_val);
+    PageSettings fbPageSettings = {
+        .read = true,
+        .write = true,
+        .user = true
+    };
+    VIRTUAL_ADDRESS_SV48 addr = mapPhysToUser(s_fbInfo.addr, s_fbInfo.size, fbPageSettings, pt);
+    if (addr == 0)
+    {
+        FIELD_SET_C(sstatus_val, SUPERVISOR_STATUS, _SUPERVISOR_USER_MEMORY, _NOT_READABLE);
+        return -1;
+    }
 
-    *userFbInfo = s_fbInfo;
+    userFbInfo->addr = addr;
+    userFbInfo->width = s_fbInfo.width;
+    userFbInfo->height = s_fbInfo.height;
+    userFbInfo->pitch = s_fbInfo.pitch;
+    userFbInfo->bpp = s_fbInfo.bpp;
 
     FIELD_SET_C(sstatus_val, SUPERVISOR_STATUS, _SUPERVISOR_USER_MEMORY, _NOT_READABLE);
     SET_CSR_REG(SUPERVISOR_STATUS, sstatus_val);

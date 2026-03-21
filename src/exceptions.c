@@ -37,13 +37,10 @@ static const char *exception_translation_table[] =
  
 static void _handleTimerInterrupt()
 {
-    static unsigned int count = 0;
     CPUInfo *cpuInfo = getCpuInfo();
     uint64_t time = 0;
     GET_CSR_REG(TIME, time);
-    uint64_t secondsElapsed = time / cpuInfo->timebase;
 
-    printf("%llu seconds elapsed since boot INTR #%d\n", secondsElapsed, count);
     SET_CSR_REG(SUPERVISOR_TIME_COMPARE, time + cpuInfo->timebase / 10);
 
     uint64_t sip_val = 0;
@@ -54,8 +51,6 @@ static void _handleTimerInterrupt()
 
 void handle_exception()
 {
-    printf("Handling Interrupt...\n");
-
     uint64_t stcause_val = UINT64_MAX;
     uint64_t stval_val = UINT64_MAX;
     GET_CSR_REG(SUPERVISOR_CAUSE, stcause_val);
@@ -65,7 +60,8 @@ void handle_exception()
     if (is_interrupt)
     {
         uint64_t interrupt_code = FIELD_GET(stcause_val, SUPERVISOR_CAUSE, _INTERRUPT_CODE);
-        printf("Received Interrupt %x - %s\n", interrupt_code, interrupt_translation_table[interrupt_code], stval_val);
+        if (interrupt_code != SUPERVISOR_CAUSE_EXCEPTION_CODE_U_ENVIRONMENT_CALL && interrupt_code != SUPERVISOR_CAUSE_INTERRUPT_CODE_TIMER_SUPERVISOR)
+            printf("Received Interrupt %x - %s\n", interrupt_code, interrupt_translation_table[interrupt_code], stval_val);
 
         switch(interrupt_code)
         {
@@ -91,11 +87,11 @@ void handle_exception()
     else
     {
         uint64_t exception_code = FIELD_GET(stcause_val, SUPERVISOR_CAUSE, _EXCEPTION_CODE);
-        printf("Exception signal received: %x - %s: %p\n", exception_code, exception_translation_table[exception_code], stval_val);
+        if (exception_code != SUPERVISOR_CAUSE_EXCEPTION_CODE_U_ENVIRONMENT_CALL)
+            printf("Exception signal received: %x - %s: %p\n", exception_code, exception_translation_table[exception_code], stval_val);
 
         uint64_t sepc_val = 0;
         GET_CSR_REG(SUPERVISOR_EXCEPTION_PROGRAM_COUNTER, sepc_val);
-        printf("  sepc: %p\n", sepc_val);
 
         switch(exception_code)
         {

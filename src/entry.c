@@ -140,10 +140,7 @@ void initkernelProcess(ProcessInfo *kernelProcess)
         struct limine_framebuffer *fb = framebuffer_request.response->framebuffers[0];
         size_t fbSize = fb->pitch * yRes;
         uintptr_t fbPhysAddr = (uintptr_t)paddr(fb->address);
-        processSetFramebuffer(fbPhysAddr, fbSize);
-        syscallSetFramebufferInfo(
-            (volatile void *)USER_FRAMEBUFFER_ADDRESS,
-            xRes, yRes, fb->pitch, fb->bpp);
+        syscallSetFramebufferInfo(fbPhysAddr, fbSize, xRes, yRes, fb->pitch, fb->bpp);
     }
 
     CHECK_OK_OR_RETURN(initializeVFSContext(getGenericKernelAllocator()), "Failed to init VFS context\n");

@@ -12,14 +12,15 @@
 #define SYS_READ_FILE       7
 #define SYS_LSEEK           8
 
-typedef struct FramebufferInfo
+typedef struct KFramebufferInfo
 {
-    uint32_t address;
+    uint64_t addr;
+    size_t size;
     uint32_t width;
     uint32_t height;
     uint32_t pitch;
     uint32_t bpp;
-} FramebufferInfo;
+} KFramebufferInfo;
 
-void syscallSetFramebufferInfo(volatile void *addr, uint32_t width, uint32_t height, uint32_t pitch, uint16_t bpp);
+void syscallSetFramebufferInfo(uint64_t physAddr, size_t size, uint32_t width, uint32_t height, uint32_t pitch, uint16_t bpp);
 int64_t handle_syscall(TrapFrame *trapFrame);

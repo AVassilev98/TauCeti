@@ -22,7 +22,6 @@ static void switchToProcess(ProcessInfo *p)
 {
     s_scheduler.currentProcess = p;
     swapPageTable(p->pageTable);
-    printf("== Scheduler == Switching to process id %d - returning to PC: 0x%llx\n", p->pid, p->trapFrame->sepcAddress);
     user_restore();
 }
 

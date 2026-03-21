@@ -18,6 +18,7 @@ typedef enum ProcessPriority
     PROCESS_PRIORITY_HIGH = 2,
 } ProcessPriority;
 
+typedef struct ProcessInfo ProcessInfo;
 typedef struct TrapFrame
 {
     union {
@@ -59,6 +60,7 @@ typedef struct TrapFrame
             PAGE *kernelStack;
             void(*syscall)(uint64_t);
             uintptr_t sepcAddress;
+            ProcessInfo *process;
         };
         uint8_t padding[PAGE_SZ];
     };

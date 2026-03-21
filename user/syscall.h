@@ -12,7 +12,7 @@
 
 typedef struct FramebufferInfo
 {
-    unsigned int address;
+    unsigned long long addr;
     unsigned int width;
     unsigned int height;
     unsigned int pitch;

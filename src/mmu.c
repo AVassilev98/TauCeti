@@ -39,7 +39,7 @@ TCStatus pagesMapToAddrPagingOff(VIRTUAL_ADDRESS_SV48 virt_addr, size_t numBytes
 
     size_t numPages = ROUND_UP(numBytes, PAGE_SZ) / PAGE_SZ;
     size_t addrOffset = 0;
-    for (uint32_t i = 0; i < numPages; i++, addrOffset += PAGE_SZ)
+    for (uint64_t i = 0; i < numPages; i++, addrOffset += PAGE_SZ)
     {    
         uint64_t tmpVirtAddr = virt_addr + addrOffset;
         uint64_t page_table_indices[] = {
@@ -82,7 +82,7 @@ TCStatus pagesMapToAddrPagingOff(VIRTUAL_ADDRESS_SV48 virt_addr, size_t numBytes
             it = (PageTable *)(childPhysAddr + getMMU()->hhdmOffset);
         }
 
-        uint32_t pte_idx = page_table_indices[NUM_ELEMS(page_table_indices) - 1];
+        uint64_t pte_idx = page_table_indices[NUM_ELEMS(page_table_indices) - 1];
         PAGE_TABLE_ENTRY_SV48 *pte = &it->ptes[pte_idx];
         bool entry_valid = FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV48, _VALID);
         if (entry_valid)
@@ -119,6 +119,64 @@ TCStatus pagesMapToAddrPagingOff(VIRTUAL_ADDRESS_SV48 virt_addr, size_t numBytes
     }
 
     return STATUS_OK;
+}
+
+static bool isVirtAddrMapped(VIRTUAL_ADDRESS_SV48 virt_addr, PageTable *page_table)
+{
+    uint64_t page_table_indices[] = {
+        FIELD_GET(virt_addr, VIRTUAL_ADDRESS_SV48, _VPN_PGD),
+        FIELD_GET(virt_addr, VIRTUAL_ADDRESS_SV48, _VPN_PMD),
+        FIELD_GET(virt_addr, VIRTUAL_ADDRESS_SV48, _VPN_PLD),
+        FIELD_GET(virt_addr, VIRTUAL_ADDRESS_SV48, _VPN_PT),
+    };
+
+    PageTable *it = page_table;
+    for (uint32_t i = 0; i < NUM_ELEMS(page_table_indices) - 1; i++)
+    {
+        PAGE_TABLE_ENTRY_SV48 *pte = &it->ptes[page_table_indices[i]];
+        if (!FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV48, _VALID))
+            return false;
+
+        PHYSICAL_ADDRESS_SV48 childPhysAddr = 0;
+        FIELD_SET_V(childPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PGD, FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV48, _PPN_PGD));
+        FIELD_SET_V(childPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PMD, FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV48, _PPN_PMD));
+        FIELD_SET_V(childPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PLD, FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV48, _PPN_PLD));
+        FIELD_SET_V(childPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PT,  FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV48, _PPN_PT));
+        it = (PageTable *)(childPhysAddr + getMMU()->hhdmOffset);
+    }
+
+    PAGE_TABLE_ENTRY_SV48 *pte = &it->ptes[page_table_indices[NUM_ELEMS(page_table_indices) - 1]];
+    return FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV48, _VALID);
+}
+
+VIRTUAL_ADDRESS_SV48 mapPhysToUser(PHYSICAL_ADDRESS_SV48 phys_addr, size_t numBytes, PageSettings pageSettings, PageTable *page_table)
+{
+    size_t numPages = ROUND_UP(numBytes, PAGE_SZ) / PAGE_SZ;
+
+    VIRTUAL_ADDRESS_SV48 candidate = PAGE_SZ; // start above null page
+    size_t contiguous = 0;
+
+    while (candidate + PAGE_SZ * numPages <= getMMU()->hhdmOffset)
+    {
+        if (isVirtAddrMapped(candidate + contiguous * PAGE_SZ, page_table))
+        {
+            candidate += (contiguous + 1) * PAGE_SZ;
+            contiguous = 0;
+        }
+        else
+        {
+            contiguous++;
+            if (contiguous == numPages)
+            {
+                pageSettings.user = true;
+                TCStatus status = pagesMapToAddrPagingOff(candidate, numBytes, phys_addr, pageSettings, page_table);
+                return status == STATUS_OK ? candidate : 0;
+            }
+        }
+    }
+
+    printf("mapPhysToUser: no free user virtual address range of size %zu\n", numBytes);
+    return 0;
 }
 
 PageTable *getKernelPageTable()

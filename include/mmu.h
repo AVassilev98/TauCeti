@@ -55,6 +55,7 @@ typedef struct
 void initializeMMU();
 MMU *getMMU();
 
+VIRTUAL_ADDRESS_SV48 mapPhysToUser(PHYSICAL_ADDRESS_SV48 phys_addr, size_t numBytes, PageSettings pageSettings, PageTable *page_table);
 TCStatus pagesMapToAnyPagingOff(VIRTUAL_ADDRESS_SV48 virt_addr, size_t numBytes, PageSettings pageAttributes, PageTable *page_table);
 TCStatus pagesMapToAddrPagingOff(VIRTUAL_ADDRESS_SV48 virt_addr, size_t numBytes, PHYSICAL_ADDRESS_SV48 phys_addr, PageSettings pageAttributes, PageTable *page_table);
 PageTable *getKernelPageTable();

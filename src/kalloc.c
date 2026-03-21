@@ -135,9 +135,9 @@ void *vmalloc(size_t bytes)
     usedListIterator->prev->next = allocation;
     usedListIterator->prev = allocation;
 
-    printf("Allocated %llu bytes\n", bytes);
-    dump_list(&freeHeadSentinel, &freeTailSentinel);
-    dump_list(&usedHeadSentinel, &usedTailSentinel);
+    // printf("Allocated %llu bytes\n", bytes);
+    // dump_list(&freeHeadSentinel, &freeTailSentinel);
+    // dump_list(&usedHeadSentinel, &usedTailSentinel);
 
     return allocation->data;
 }
@@ -188,9 +188,9 @@ void vfree(void *ptr)
         allocation->next = rightNode;
     }
 
-    printf("freed %p\n", ptr);
-    dump_list(&freeHeadSentinel, &freeTailSentinel);
-    dump_list(&usedHeadSentinel, &usedTailSentinel);
+    // printf("freed %p\n", ptr);
+    // dump_list(&freeHeadSentinel, &freeTailSentinel);
+    // dump_list(&usedHeadSentinel, &usedTailSentinel);
 
 }
 

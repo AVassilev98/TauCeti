@@ -56,29 +56,8 @@ void mapProcessMemRangesIntoPageTable(ProcessMemRangeInfo *processMemoryRanges, 
                                 pt);
     }
 
-    processMemoryRanges->stackRange.startAddress = VIRT_ALLOC_MEM_START_OFFSET;
+    processMemoryRanges->stackRange.startAddress = getMMU()->hhdmOffset;
     processMemoryRanges->stackRange.numPages = (PROCESS_DEFAULT_STACK_SIZE / PAGE_SZ);
-}
-
-static uintptr_t s_fbPhysAddr = 0;
-static size_t s_fbSize = 0;
-
-void processSetFramebuffer(uintptr_t physAddr, size_t size)
-{
-    s_fbPhysAddr = physAddr;
-    s_fbSize = size;
-}
-
-static void mapFramebufferIntoPageTable(PageTable *pt)
-{
-    if (s_fbPhysAddr != 0 && s_fbSize != 0)
-    {
-        pagesMapToAddrPagingOff(USER_FRAMEBUFFER_ADDRESS,
-                                PAGE_RND_UP(s_fbSize),
-                                s_fbPhysAddr,
-                                (PageSettings){.read = true, .write = true, .user = true},
-                                pt);
-    }
 }
 
 PageTable *prepareProcessPageTable(ProcessMemRangeInfo *processMemoryRanges)
@@ -89,7 +68,6 @@ PageTable *prepareProcessPageTable(ProcessMemRangeInfo *processMemoryRanges)
     mapKernelIntoPageTable(pt);
     mapTrapFrameIntoPageTable(pt);
     mapProcessMemRangesIntoPageTable(processMemoryRanges, pt);
-    mapFramebufferIntoPageTable(pt);
     return pt;
 }
 
@@ -104,6 +82,7 @@ TCStatus initializeTrapFrame(ProcessInfo *process)
     process->trapFrame->kernelStack = (PAGE *)(KERNEL_STACK_ADDRESS_HI);
     process->trapFrame->syscall = handle_exception;
     process->trapFrame->sepcAddress = process->entryPoint;
+    process->trapFrame->process = process;
     // TODO: Choose a better ra
     process->trapFrame->ra = 0;
     process->trapFrame->fp = VIRT_ALLOC_MEM_START_OFFSET;
