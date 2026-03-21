@@ -113,7 +113,6 @@ endif()
 
 add_custom_command(
     OUTPUT ${CMAKE_BINARY_DIR}/rootfs.img
-    COMMAND ${QEMU_IMG} create -f raw ${CMAKE_BINARY_DIR}/rootfs.img 64M
     COMMAND bash ${MKFS_SCRIPT} ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR}
     DEPENDS ${FILESYSTEM_HASH}
     DEPENDS qemu
@@ -127,6 +126,20 @@ add_custom_command(
     COMMAND dd if=/dev/zero of=${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd bs=1 count=0 seek=33554432 2>/dev/null;; 
 )
 
+if (${CMAKE_HOST_SYSTEM_NAME} MATCHES "Darwin")
+SET(QEMU_CONFIG_FLAGS 
+        -machine virt,acpi=off
+        -cpu rv64 
+        -device ramfb 
+        -device qemu-xhci 
+        -device virtio-keyboard-pci
+        -device usb-mouse
+        -device bochs-display
+        -serial mon:stdio
+        -display cocoa
+        -m 128M
+        CACHE INTERNAL "")
+else()
 SET(QEMU_CONFIG_FLAGS 
         -machine virt,acpi=off
         -cpu rv64 
@@ -139,6 +152,7 @@ SET(QEMU_CONFIG_FLAGS
         -display gtk
         -m 128M
         CACHE INTERNAL "")
+endif()
 
 set (BOOT_DEPENDENCIES
     TauCetiIso
