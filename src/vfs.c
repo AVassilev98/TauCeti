@@ -422,6 +422,16 @@ TCStatus vfsPathWalk(const char *pathname, VFSDEntry *root, VFSDEntry **result)
     return STATUS_OK;
 }
 
+static bool pathHasPrefix(const char *path, const char *prefix)
+{
+    size_t plen = FCL_strlen(prefix);
+    if (plen == 1 && prefix[0] == '/') { return true; }
+    for (size_t i = 0; i < plen; i++) {
+        if (path[i] != prefix[i]) { return false; }
+    }
+    return path[plen] == '/' || path[plen] == '\0';
+}
+
 TCStatus vfsPathLookup(const char *pathname, unsigned int flags, VFSPath *result)
 {
     CHECK_OR_RETURN_VAL(pathname != NULL, STATUS_INVALID_ARG, "Pathname is NULL\n");
@@ -429,29 +439,39 @@ TCStatus vfsPathLookup(const char *pathname, unsigned int flags, VFSPath *result
 
     VFSContext *ctx = getVFSContext();
     CHECK_OR_RETURN_VAL(ctx != NULL, STATUS_INVALID_STATE, "VFS context not initialized\n");
+    CHECK_OR_RETURN_VAL(ctx->mountPointList.head != NULL, STATUS_NOT_FOUND,
+                        "No filesystems mounted\n");
 
-    // Find the root mountpoint
-    FCL_VFSMountpoint_DListNode *node = ctx->mountPointList.head;
-    CHECK_OR_RETURN_VAL(node != NULL, STATUS_NOT_FOUND, "No filesystems mounted\n");
+    VFSMountpoint *bestMnt = NULL;
+    size_t         bestLen = 0;
 
-    // Use the first mountpoint as root (TODO: longest-prefix match for nested mounts)
-    VFSMountpoint *mnt = &node->data;
-    CHECK_OR_RETURN_VAL(mnt->rootDentry != NULL, STATUS_INVALID_STATE, "Mountpoint has no root dentry\n");
+    for (FCL_VFSMountpoint_DListNode *node = ctx->mountPointList.head;
+         node != NULL; node = node->next) {
+        VFSMountpoint *mnt = &node->data;
+        if (!mnt->rootDentry) { continue; }
+        const char *target = (mnt->target[0] != '\0') ? mnt->target : "/";
+        size_t tlen = FCL_strlen(target);
+        if (tlen > bestLen && pathHasPrefix(pathname, target)) {
+            bestMnt = mnt;
+            bestLen = tlen;
+        }
+    }
+
+    CHECK_OR_RETURN_VAL(bestMnt != NULL, STATUS_NOT_FOUND,
+                        "No mountpoint found for path '%s'\n", pathname);
+
+    const char *remaining = (bestLen > 1) ? (pathname + bestLen) : pathname;
 
     VFSDEntry *found = NULL;
-    TCStatus status = vfsPathWalk(pathname, mnt->rootDentry, &found);
+    TCStatus status = vfsPathWalk(remaining, bestMnt->rootDentry, &found);
     if (status != STATUS_OK) {
         return status;
     }
 
     result->dentry = found;
-    result->mnt = mnt;
+    result->mnt    = bestMnt;
     return STATUS_OK;
 }
-
-// ====================
-// Utility Functions
-// ====================
 
 TCStatus vfsSync(void)
 {
@@ -460,7 +480,6 @@ TCStatus vfsSync(void)
         return STATUS_INVALID_STATE;
     }
 
-    // TODO: Iterate through all mounted filesystems and sync them
     return STATUS_OK;
 }
 
@@ -468,15 +487,9 @@ TCStatus vfsSyncFS(VFSSuperBlock *sb)
 {
     CHECK_OR_RETURN_VAL(sb != NULL, STATUS_INVALID_ARG, "Superblock is NULL\n");
 
-    // TODO: Call filesystem-specific sync if available
     return STATUS_OK;
 }
 
-// ====================
-// POSIX-like System Calls
-// ====================
-
-// Global file descriptor table (per-process in a real implementation)
 static VFSFileDescriptorTable g_fdTable = {0};
 
 static TCStatus ensureFdTableInitialized(void)
@@ -618,6 +631,24 @@ loff_t vfsLseek(int fd, loff_t offset, int whence)
     return new_pos;
 }
 
+int vfsIoctl(int fd, unsigned int cmd, unsigned long arg)
+{
+    if (ensureFdTableInitialized() != STATUS_OK) {
+        return -1;
+    }
+
+    VFSFile *file = vfsFdGetFile(&g_fdTable, fd);
+    if (!file) {
+        return -1;
+    }
+
+    if (!file->ops || !file->ops->ioctl) {
+        return -1;
+    }
+
+    return file->ops->ioctl(file, cmd, arg);
+}
+
 int vfsMkdir(const char *pathname, mode_t mode)
 {
     // TODO: Implement directory creation
@@ -749,7 +780,6 @@ TCStatus vfsMount(const char *source, const char *target, const char *fstype,
     CHECK_OR_RETURN_VAL(ctx != NULL, STATUS_INVALID_STATE, "VFS context not initialized\n");
     CHECK_OR_RETURN_VAL(fstype != NULL, STATUS_INVALID_ARG, "Filesystem type is NULL\n");
 
-    // 1. Find the registered filesystem type
     FCL_StringView fstypeView = { .data = fstype, .len = FCL_strlen(fstype) };
     VFSFileSystemType *foundFS = NULL;
 
@@ -763,8 +793,6 @@ TCStatus vfsMount(const char *source, const char *target, const char *fstype,
     CHECK_OR_RETURN_VAL(foundFS != NULL, STATUS_NOT_FOUND, "Filesystem type '%s' not registered\n", fstype);
     CHECK_OR_RETURN_VAL(foundFS->mount != NULL, STATUS_UNSUPPORTED, "Filesystem has no mount callback\n");
 
-    // 2. Call the filesystem mount callback
-    // data is expected to contain the BlockDevice and partition info
     BlockDevice *bd = (BlockDevice *)data;
     CHECK_OR_RETURN_VAL(bd != NULL, STATUS_INVALID_ARG, "Block device is NULL\n");
 
@@ -772,7 +800,6 @@ TCStatus vfsMount(const char *source, const char *target, const char *fstype,
     CHECK_OR_RETURN_VAL(sb != NULL, STATUS_INVALID_STATE, "Filesystem mount failed\n");
     CHECK_OR_RETURN_VAL(sb->rootDentry != NULL, STATUS_INVALID_STATE, "Filesystem did not create root dentry\n");
 
-    // 3. Create mountpoint and add to list
     FCL_VFSMountpoint_DListNode *mntNode = FCL_VFSMountpoint_dlist_node_make(&ctx->mountPointList);
     CHECK_OR_RETURN_VAL(mntNode != NULL, STATUS_BAD_ALLOC, "Failed to allocate mountpoint node\n");
 
@@ -789,7 +816,6 @@ TCStatus vfsMount(const char *source, const char *target, const char *fstype,
 
 TCStatus vfsUmount(const char *target, int flags)
 {
-    // TODO: Implement umount logic
     printf("vfsUmount: %s\n", target);
     return STATUS_UNSUPPORTED;
 }

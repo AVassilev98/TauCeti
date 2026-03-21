@@ -19,6 +19,7 @@
 #include "virtio.h"
 #include "block-device.h"
 #include "vfs.h"
+#include "devfs.h"
 #include "syscall.h"
 
 const volatile uint64_t smth = 3;
@@ -114,7 +115,6 @@ void initkernelProcess(ProcessInfo *kernelProcess)
     uint32_t xRes = 0;
     uint32_t yRes = 0;
 
-    volatile uint32_t *framebuffer = NULL;
     uint64_t deviceTreeAddr = (uint64_t)dtb_request.response->dtb_ptr;
     printf("Device Tree Addr %p\n", deviceTreeAddr);
     deviceTreeParseBlob(&deviceTree, deviceTreeAddr);
@@ -125,30 +125,15 @@ void initkernelProcess(ProcessInfo *kernelProcess)
 
     pciControllerInitialize(pciControllerGet(), &deviceTree);
 
-    // BochsDisplay display = {};
-    // bochsDisplayTryCreate(&display, pciControllerGet());
     xRes = framebuffer_request.response->framebuffers[0]->width;
     yRes = framebuffer_request.response->framebuffers[0]->height;
-    // bochsDisplayConfigure(&display, 
-    //     xRes,
-    //     yRes,
-    //     32);
-
-    framebuffer = (volatile uint32_t *)framebuffer_request.response->framebuffers[0]->address;
-
-    {
-        struct limine_framebuffer *fb = framebuffer_request.response->framebuffers[0];
-        size_t fbSize = fb->pitch * yRes;
-        uintptr_t fbPhysAddr = (uintptr_t)paddr(fb->address);
-        syscallSetFramebufferInfo(fbPhysAddr, fbSize, xRes, yRes, fb->pitch, fb->bpp);
-    }
-
     CHECK_OK_OR_RETURN(initializeVFSContext(getGenericKernelAllocator()), "Failed to init VFS context\n");
 
     virtIODeviceGroupInitialize();
+    virtIOKeyboardDeviceInit();
     blockDeviceGroupInitialize();
 
-    // Mount discovered ext2 filesystems with the VFS
+    // Mount discovered ext2 filesystems with the VFS (target "/")
     BlockDeviceGroup *bdGroup = getBlockDeviceGroup();
     for (size_t i = 0; i < bdGroup->numDevices; i++) {
         if (bdGroup->mounted[i] && bdGroup->superblocks[i]) {
@@ -158,10 +143,39 @@ void initkernelProcess(ProcessInfo *kernelProcess)
                 FCL_VFSMountpoint_DListNode *mntNode = FCL_VFSMountpoint_dlist_node_make(&ctx->mountPointList);
                 if (mntNode) {
                     mntNode->data = (VFSMountpoint){ .rootDentry = sb->rootDentry, .sb = sb };
+                    const char rootTarget[] = "/";
+                    FCL_memcpy(mntNode->data.target, rootTarget, sizeof(rootTarget));
                     FCL_VFSMountpoint_dlist_append_node(&ctx->mountPointList, mntNode);
                     printf("Registered ext2 mount for block device %zu\n", i);
                 }
             }
+        }
+    }
+
+    // Mount devfs at /dev and register hardware devices
+    {
+        VFSSuperBlock *devSB = mountDevFS();
+        if (devSB) {
+            VFSContext *ctx = getVFSContext();
+            FCL_VFSMountpoint_DListNode *mntNode = FCL_VFSMountpoint_dlist_node_make(&ctx->mountPointList);
+            if (mntNode) {
+                mntNode->data = (VFSMountpoint){ .rootDentry = devSB->rootDentry, .sb = devSB };
+                const char devTarget[] = "/dev";
+                FCL_memcpy(mntNode->data.target, devTarget, sizeof(devTarget));
+                FCL_VFSMountpoint_dlist_append_node(&ctx->mountPointList, mntNode);
+                printf("Registered devfs mount at /dev\n");
+            }
+
+            // /dev/fb0
+            {
+                struct limine_framebuffer *fb = framebuffer_request.response->framebuffers[0];
+                size_t fbSize = fb->pitch * yRes;
+                uintptr_t fbPhysAddr = (uintptr_t)paddr(fb->address);
+                devfsRegisterFramebuffer(fbPhysAddr, fbSize, xRes, yRes, fb->pitch, fb->bpp);
+            }
+
+            // /dev/kbd
+            devfsRegisterKeyboard();
         }
     }
 
@@ -171,25 +185,6 @@ void initkernelProcess(ProcessInfo *kernelProcess)
     tryCreateProcessFromELF("/doom", &proc);
     schedulerAddProcess(&proc);
     schedule();
-
-    const uint32_t colors[] = {0x00ff0000, 0x0000ff00, 0x000000ff, 0x00ffff00, 0x00ff00ff};
-    uint32_t colorIdx = 0;
-    while (true)
-    {
-        volatile uint32_t *framebufferTmp = framebuffer;
-        uint32_t color = colors[colorIdx];
-        colorIdx = (colorIdx + 1) % (sizeof(colors) / sizeof(*colors));
-        for (uint32_t i = 0; i < xRes; i++)
-        {
-            for (uint32_t j = 0; j < yRes; j++)
-            {
-                *framebufferTmp = color;
-                framebufferTmp++;
-            }
-        }
-    }
-
-    while (1)
-    {
-    }
+    ASSERT(false, STATUS_INVALID_STATE);
+    return -1;
 }

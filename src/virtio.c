@@ -5,6 +5,7 @@
 #include "kalloc.h"
 #include "regutils.h"
 #include "utils.h"
+#include "FCL_memory.h"
 
 #define VIRTIO_DEVICE_STATUS_RESET          0UL
 #define VIRTIO_DEVICE_STATUS_ACK            BIT_SET(0)
@@ -427,4 +428,173 @@ TCStatus bindVirtIOBlockDevice(IBlockDevice *fnTable, VirtIODevice *device)
     };
 
     return STATUS_OK;
+}
+
+static VirtIODevice  s_kbdDevice        = {};
+static bool          s_kbdDeviceReady   = false;
+static VirtIOInputEvent *s_kbdEventPool = NULL;
+static MemoryDescriptor  s_kbdEventPoolDesc = {};
+
+TCStatus virtIOKeyboardDeviceInit(void)
+{
+    PCIController *controller = pciControllerGet();
+
+    size_t count = 0;
+    pciControllerFindDevice(controller, VIRTIO_PCI_VENDOR_ID,
+                            VIRTIO_PCI_INPUT_DEVICE_ID, NULL, &count);
+    if (count == 0) {
+        printf("virtIO keyboard: no device found\n");
+        return STATUS_NOT_FOUND;
+    }
+
+    // Allocate array of PCIDevice pointers
+    PCIDevice **kbdDevs = vmalloc(sizeof(PCIDevice *) * count);
+    CHECK_OR_RETURN_VAL(kbdDevs != NULL, STATUS_BAD_ALLOC,
+                        "virtIO keyboard: failed to alloc device ptr array\n");
+    pciControllerFindDevice(controller, VIRTIO_PCI_VENDOR_ID,
+                            VIRTIO_PCI_INPUT_DEVICE_ID, kbdDevs, &count);
+
+    VirtIODevice *dev = &s_kbdDevice;
+    PCIDevice    *pciDev = kbdDevs[0];
+    dev->device     = pciDev;
+    dev->deviceType = VIRTIO_DEVICE_TYPE_TRANSPORT; // placeholder
+
+    // Parse VirtIO PCI capabilities and map BARs
+    PCIDeviceCapIterator *it = pciDeviceGetCapabilityDataIterator(pciDev);
+    while (!pciDeviceCapIteratorEnd(it)) {
+        PCICapabilityNode *node = pciDeviceCapIteratorGetData(it);
+        if (node->capabilityID == PCI_CAPABILITY_ID_VENDOR_SPECIFIC) {
+            VirtIOPciCapabilitiesNodeData *cap =
+                (VirtIOPciCapabilitiesNodeData *)node->data;
+            pciControllerDeviceMapBar(controller, pciDev, cap->bar);
+            switch (cap->type) {
+                case VIRTIO_PCI_CAP_COMMON_CFG:
+                    dev->commonConfig = (VirtIOPciCommonConfig *)
+                        pciDeviceReadBarOffset(pciDev, cap->bar, cap->offset);
+                    break;
+                case VIRTIO_PCI_CAP_NOTIFY_CFG:
+                    dev->notifyConfig.notifyOffMultiplier = *(uint32_t *)cap->data;
+                    dev->notifyConfig.baseAddr = (uint8_t *)
+                        pciDeviceReadBarOffset(pciDev, cap->bar, cap->offset);
+                    dev->notifyConfig.length = cap->length;
+                    break;
+                case VIRTIO_PCI_CAP_ISR_CFG:
+                    dev->isrConfig.baseAddr = (volatile uint8_t *)
+                        pciDeviceReadBarOffset(pciDev, cap->bar, cap->offset);
+                    dev->isrConfig.length = cap->length;
+                    break;
+                case VIRTIO_PCI_CAP_DEVICE_CFG:
+                    dev->deviceConfig = pciDeviceReadBarOffset(pciDev,
+                                                               cap->bar,
+                                                               cap->offset);
+                    break;
+                default:
+                    break;
+            }
+        }
+        it = pciDeviceCapIteratorNext(pciDev, it);
+    }
+
+    CHECK_OR_RETURN_VAL(dev->commonConfig != NULL, STATUS_INVALID_STATE,
+                        "virtIO keyboard: no common config found\n");
+
+    // Reset → ACK → DRIVER
+    dev->commonConfig->deviceStatus = VIRTIO_DEVICE_STATUS_RESET;
+    MEMBAR();
+    dev->commonConfig->deviceStatus = VIRTIO_DEVICE_STATUS_ACK
+                                    | VIRTIO_DEVICE_STATUS_DRIVER;
+    MEMBAR();
+
+    // Negotiate no features for basic input
+    dev->commonConfig->deviceFeatureSelect = 0;
+    dev->commonConfig->driverFeatureSelect = 0;
+    dev->commonConfig->driverFeature       = 0;
+    dev->commonConfig->deviceStatus        = VIRTIO_DEVICE_STATUS_ACK
+                                           | VIRTIO_DEVICE_STATUS_DRIVER
+                                           | VIRTIO_DEVICE_STATUS_FEATURES_OK;
+    MEMBAR();
+    CHECK_OR_RETURN_VAL(
+        dev->commonConfig->deviceStatus & VIRTIO_DEVICE_STATUS_FEATURES_OK,
+        STATUS_INVALID_STATE, "virtIO keyboard: FEATURES_OK not set\n");
+
+    // Initialise queue 0 (eventq) using the shared helper
+    dev->numQueues = 1;
+    CHECK_OR_RETURN_VAL(
+        virtIOPCIDeviceVirtQueueInit(dev, 0) == STATUS_OK,
+        STATUS_INVALID_STATE, "virtIO keyboard: queue init failed\n");
+
+    VirtIOQueue *q = &dev->queues[0];
+
+    // Allocate a pool of event buffers and hand them all to the device
+    s_kbdEventPoolDesc = (MemoryDescriptor){
+        .size      = q->queueSize * sizeof(VirtIOInputEvent),
+        .alignment = PAGE_SZ,
+    };
+    CHECK_OR_RETURN_VAL(
+        pAllocMemDescriptor(&s_kbdEventPoolDesc) == STATUS_OK,
+        STATUS_BAD_ALLOC, "virtIO keyboard: failed to alloc event pool\n");
+
+    s_kbdEventPool = (VirtIOInputEvent *)s_kbdEventPoolDesc.virtualAddr;
+    FCL_memset(s_kbdEventPool, 0, q->queueSize * sizeof(VirtIOInputEvent));
+
+    // Populate descriptors and available ring (all device-write buffers)
+    for (uint16_t i = 0; i < (uint16_t)q->queueSize; i++) {
+        q->descriptorTable[i] = (VirtIODescriptor){
+            .addr  = (uint64_t)paddr(&s_kbdEventPool[i]),
+            .len   = sizeof(VirtIOInputEvent),
+            .flags = VIRTQ_DESC_F_WRITE,
+            .next  = 0,
+        };
+        q->availableRing->ring[i] = i;
+    }
+    q->availableRing->idx  = (uint16_t)q->queueSize;
+    q->descriptorFreeIdx   = (uint16_t)q->queueSize;
+    q->lastUsedIndex       = 0;
+    MEMBAR();
+
+    dev->commonConfig->deviceStatus = VIRTIO_DEVICE_STATUS_ACK
+                                    | VIRTIO_DEVICE_STATUS_DRIVER
+                                    | VIRTIO_DEVICE_STATUS_FEATURES_OK
+                                    | VIRTIO_DEVICE_STATUS_DRIVER_OK;
+    MEMBAR();
+
+    // Kick the eventq so the device knows buffers are ready
+    *q->notifyAddr = 0;
+    MEMBAR();
+
+    s_kbdDeviceReady = true;
+    printf("virtIO keyboard: ready (%zu event slots)\n", q->queueSize);
+    return STATUS_OK;
+}
+
+size_t virtIOKeyboardRead(VirtIOInputEvent *events, size_t maxCount)
+{
+    if (!s_kbdDeviceReady || !events || maxCount == 0) { return 0; }
+
+    VirtIOQueue *q     = &s_kbdDevice.queues[0];
+    size_t       count = 0;
+
+    while (count < maxCount && q->lastUsedIndex != q->usedRing->idx) {
+        uint16_t ringIdx = q->lastUsedIndex % (uint16_t)q->queueSize;
+        uint32_t descId  = q->usedRing->ring[ringIdx].id;
+
+        events[count++] = s_kbdEventPool[descId];
+
+        // Recycle the descriptor back into the available ring
+        uint16_t availIdx = q->availableRing->idx % (uint16_t)q->queueSize;
+        q->availableRing->ring[availIdx] = (uint16_t)descId;
+        MEMBAR();
+        q->availableRing->idx++;
+        MEMBAR();
+
+        q->lastUsedIndex++;
+    }
+
+    if (count > 0) {
+        // Notify the device that we've refilled the available ring
+        *q->notifyAddr = 0;
+        MEMBAR();
+    }
+
+    return count;
 }

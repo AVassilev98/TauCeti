@@ -38,6 +38,7 @@ add_executable(TauCeti
     src/block-device.c
     src/vfs.c
     src/ext2.c
+    src/devfs.c
     src/vfs_test.c
     src/ext2_loader.c
     src/syscall.c
@@ -131,7 +132,7 @@ SET(QEMU_CONFIG_FLAGS
         -cpu rv64 
         -device ramfb 
         -device qemu-xhci 
-        -device usb-kbd 
+        -device virtio-keyboard-pci
         -device usb-mouse
         -device bochs-display
         -serial mon:stdio
@@ -149,7 +150,8 @@ set (BOOT_DEPENDENCIES
 set (MACHINE_PARAMETERS
     -drive if=pflash,unit=0,format=raw,file=${CMAKE_BINARY_DIR}/ovmf/ovmf-code-riscv64.fd,readonly=on
     -cdrom ${CMAKE_BINARY_DIR}/TauCeti.iso
-    -drive file=${CMAKE_BINARY_DIR}/rootfs.img,format=raw,if=virtio,snapshot=on
+    -drive id=rootfs,file=${CMAKE_BINARY_DIR}/rootfs.img,format=raw,if=none,snapshot=on
+    -device virtio-blk-pci,drive=rootfs
 )
 add_custom_target(Boot
     COMMAND echo "Launching Qemu"

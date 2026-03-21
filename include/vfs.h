@@ -169,6 +169,7 @@ typedef struct VFSMountpoint
 {
     VFSDEntry *rootDentry;
     VFSSuperBlock *sb;
+    char target[256];   // absolute path where this fs is mounted (e.g. "/" or "/dev")
 } VFSMountpoint;
 
 // Forward declarations for VFSFile operations
@@ -328,6 +329,7 @@ ssize_t vfsRead(int fd, void *buf, size_t count);
 ssize_t vfsWrite(int fd, const void *buf, size_t count);
 int vfsClose(int fd);
 loff_t vfsLseek(int fd, loff_t offset, int whence);
+int vfsIoctl(int fd, unsigned int cmd, unsigned long arg);
 
 // Directory operations
 int vfsMkdir(const char *pathname, mode_t mode);

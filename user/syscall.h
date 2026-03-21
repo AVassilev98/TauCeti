@@ -2,22 +2,20 @@
 
 #define SYS_EXIT            0
 #define SYS_WRITE           1
-#define SYS_FRAMEBUFFER_INFO 2
 #define SYS_SLEEP           3
 #define SYS_TICKS           4
 #define SYS_OPEN            5
 #define SYS_CLOSE           6
 #define SYS_READ_FILE       7
 #define SYS_LSEEK           8
+#define SYS_IOCTL           9
+#define FBIOMAP             1   // map framebuffer into user address space
 
-typedef struct FramebufferInfo
+typedef struct FBMapInfo
 {
-    unsigned long long addr;
-    unsigned int width;
-    unsigned int height;
-    unsigned int pitch;
-    unsigned int bpp;
-} FramebufferInfo;
+    void        *addr;   // user virtual address of the framebuffer
+    unsigned int pitch;  // bytes per row
+} FBMapInfo;
 
 static inline long syscall0(long num)
 {
@@ -76,11 +74,6 @@ static inline long tc_write(int fd, const char *buf, unsigned long len)
     return syscall3(SYS_WRITE, fd, (long)buf, (long)len);
 }
 
-static inline long get_framebuffer_info(FramebufferInfo *info)
-{
-    return syscall1(SYS_FRAMEBUFFER_INFO, (long)info);
-}
-
 static inline long sleep_ms(unsigned long ms)
 {
     return syscall1(SYS_SLEEP, (long)ms);
@@ -109,4 +102,9 @@ static inline long tc_read_file(int fd, void *buf, unsigned long len)
 static inline long tc_lseek(int fd, long offset, int whence)
 {
     return syscall3(SYS_LSEEK, (long)fd, (long)offset, (long)whence);
+}
+
+static inline long tc_ioctl(int fd, unsigned int cmd, long arg)
+{
+    return syscall3(SYS_IOCTL, (long)fd, (long)cmd, arg);
 }

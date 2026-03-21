@@ -208,3 +208,13 @@ typedef struct VirtIODeviceGroup
 TCStatus virtIODeviceGroupInitialize();
 VirtIODeviceGroup *getVirtIODeviceGroup();
 TCStatus bindVirtIOBlockDevice(IBlockDevice *fnTable, VirtIODevice *device);
+
+
+#define VIRTIO_PCI_INPUT_DEVICE_ID  0x1052u
+typedef struct {
+    uint16_t type;
+    uint16_t code;
+    uint32_t value;
+} __attribute__((packed)) VirtIOInputEvent;
+TCStatus virtIOKeyboardDeviceInit(void);
+size_t virtIOKeyboardRead(VirtIOInputEvent *events, size_t maxCount);
