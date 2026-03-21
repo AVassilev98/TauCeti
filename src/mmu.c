@@ -24,13 +24,13 @@ extern uintptr_t _region_end_DATA;
 #define LINKER_REGION_SIZE(regionName) ((size_t)(&_region_end_##regionName) - (size_t)(&_region_start_##regionName))
 
 size_t s_permanentMappingsFreeAddrOffset = PERM_MAPPINGS_MEM_START_OFFSET;
-TCStatus pagesMapToAnyPagingOff(VIRTUAL_ADDRESS_SV39 virt_addr, size_t numBytes, PageSettings pageSettings, PageTable *page_table)
+TCStatus pagesMapToAnyPagingOff(VIRTUAL_ADDRESS_SV48 virt_addr, size_t numBytes, PageSettings pageSettings, PageTable *page_table)
 {
     return pagesMapToAddrPagingOff(virt_addr, numBytes, 0, pageSettings, page_table);
 }
 MMU s_MMU;
 
-TCStatus pagesMapToAddrPagingOff(VIRTUAL_ADDRESS_SV39 virt_addr, size_t numBytes, PHYSICAL_ADDRESS_SV39 phys_addr, PageSettings pageSettings, PageTable *page_table)
+TCStatus pagesMapToAddrPagingOff(VIRTUAL_ADDRESS_SV48 virt_addr, size_t numBytes, PHYSICAL_ADDRESS_SV48 phys_addr, PageSettings pageSettings, PageTable *page_table)
 {
     if (!page_table)
     {
@@ -43,9 +43,10 @@ TCStatus pagesMapToAddrPagingOff(VIRTUAL_ADDRESS_SV39 virt_addr, size_t numBytes
     {    
         uint64_t tmpVirtAddr = virt_addr + addrOffset;
         uint64_t page_table_indices[] = {
-            FIELD_GET(tmpVirtAddr, VIRTUAL_ADDRESS_SV39, _VPN_PGD),
-            FIELD_GET(tmpVirtAddr, VIRTUAL_ADDRESS_SV39, _VPN_PMD),
-            FIELD_GET(tmpVirtAddr, VIRTUAL_ADDRESS_SV39, _VPN_PT),
+            FIELD_GET(tmpVirtAddr, VIRTUAL_ADDRESS_SV48, _VPN_PGD),
+            FIELD_GET(tmpVirtAddr, VIRTUAL_ADDRESS_SV48, _VPN_PMD),
+            FIELD_GET(tmpVirtAddr, VIRTUAL_ADDRESS_SV48, _VPN_PLD),
+            FIELD_GET(tmpVirtAddr, VIRTUAL_ADDRESS_SV48, _VPN_PT),
         };
 
 
@@ -53,35 +54,37 @@ TCStatus pagesMapToAddrPagingOff(VIRTUAL_ADDRESS_SV39 virt_addr, size_t numBytes
         for (uint32_t i = 0; i < NUM_ELEMS(page_table_indices) - 1; i++)
         {
             uint32_t idx = page_table_indices[i];
-            PAGE_TABLE_ENTRY_SV39 *pte = &it->ptes[idx];
-            bool valid = FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV39, _VALID);
+            PAGE_TABLE_ENTRY_SV48 *pte = &it->ptes[idx];
+            bool valid = FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV48, _VALID);
 
             if (!valid)
             {
                 PageTable *childTable = (PageTable *)pAllocFrame();
                 printf("Allocated page at address %p\n", childTable);
 
-                PHYSICAL_ADDRESS_SV39 childPhysAddr = (PHYSICAL_ADDRESS_SV39)childTable;
-                PAGE_TABLE_ENTRY_SV39 childPtrEntry = (PAGE_TABLE_PTR_SV39)childTable;
-                FIELD_SET_V(childPtrEntry, PAGE_TABLE_ENTRY_SV39, _PPN_PGD, FIELD_GET(childPhysAddr, PHYSICAL_ADDRESS_SV39, _PPN_PGD));
-                FIELD_SET_V(childPtrEntry, PAGE_TABLE_ENTRY_SV39, _PPN_PMD, FIELD_GET(childPhysAddr, PHYSICAL_ADDRESS_SV39, _PPN_PMD));
-                FIELD_SET_V(childPtrEntry, PAGE_TABLE_ENTRY_SV39, _PPN_PT, FIELD_GET(childPhysAddr, PHYSICAL_ADDRESS_SV39, _PPN_PT));
-                FIELD_SET_C(childPtrEntry, PAGE_TABLE_ENTRY_SV39, _VALID, _YES);
+                PHYSICAL_ADDRESS_SV48 childPhysAddr = (PHYSICAL_ADDRESS_SV48)childTable;
+                PAGE_TABLE_ENTRY_SV48 childPtrEntry = (PAGE_TABLE_PTR_SV48)childTable;
+                FIELD_SET_V(childPtrEntry, PAGE_TABLE_ENTRY_SV48, _PPN_PGD, FIELD_GET(childPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PGD));
+                FIELD_SET_V(childPtrEntry, PAGE_TABLE_ENTRY_SV48, _PPN_PMD, FIELD_GET(childPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PMD));
+                FIELD_SET_V(childPtrEntry, PAGE_TABLE_ENTRY_SV48, _PPN_PLD, FIELD_GET(childPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PLD));
+                FIELD_SET_V(childPtrEntry, PAGE_TABLE_ENTRY_SV48, _PPN_PT, FIELD_GET(childPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PT));
+                FIELD_SET_C(childPtrEntry, PAGE_TABLE_ENTRY_SV48, _VALID, _YES);
                 *pte = childPtrEntry;
             }
 
             // construct physical address from PTE
-            PHYSICAL_ADDRESS_SV39 childPhysAddr = 0;
-            FIELD_SET_V(childPhysAddr, PHYSICAL_ADDRESS_SV39, _PPN_PGD, FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV39, _PPN_PGD));
-            FIELD_SET_V(childPhysAddr, PHYSICAL_ADDRESS_SV39, _PPN_PMD, FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV39, _PPN_PMD));
-            FIELD_SET_V(childPhysAddr, PHYSICAL_ADDRESS_SV39, _PPN_PT, FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV39, _PPN_PT));
+            PHYSICAL_ADDRESS_SV48 childPhysAddr = 0;
+            FIELD_SET_V(childPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PGD, FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV48, _PPN_PGD));
+            FIELD_SET_V(childPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PMD, FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV48, _PPN_PMD));
+            FIELD_SET_V(childPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PLD, FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV48, _PPN_PLD));
+            FIELD_SET_V(childPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PT, FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV48, _PPN_PT));
 
             it = (PageTable *)(childPhysAddr + getMMU()->hhdmOffset);
         }
 
         uint32_t pte_idx = page_table_indices[NUM_ELEMS(page_table_indices) - 1];
-        PAGE_TABLE_ENTRY_SV39 *pte = &it->ptes[pte_idx];
-        bool entry_valid = FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV39, _VALID);
+        PAGE_TABLE_ENTRY_SV48 *pte = &it->ptes[pte_idx];
+        bool entry_valid = FIELD_GET(*pte, PAGE_TABLE_ENTRY_SV48, _VALID);
         if (entry_valid)
         {
             printf("Error: allocate_pages - Address %p already mapped\n", virt_addr);
@@ -91,26 +94,27 @@ TCStatus pagesMapToAddrPagingOff(VIRTUAL_ADDRESS_SV39 virt_addr, size_t numBytes
         uint64_t tmpPhysAddr = phys_addr;
         if (tmpPhysAddr == 0)
         {
-            tmpPhysAddr = (PHYSICAL_ADDRESS_SV39)pAllocFrame();
+            tmpPhysAddr = (PHYSICAL_ADDRESS_SV48)pAllocFrame();
         }
         else
         {
             tmpPhysAddr += addrOffset;
         }
-        PAGE_TABLE_ENTRY_SV39 pteVal = 0UL;
+        PAGE_TABLE_ENTRY_SV48 pteVal = 0UL;
 
 
-        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV39, _VALID,      true);
-        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV39, _READ,       pageSettings.read);
-        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV39, _WRITE,      pageSettings.write);
-        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV39, _EXECUTE,    pageSettings.execute);
-        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV39, _USER,       pageSettings.user);
-        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV39, _GLOBAL,     pageSettings.global);
-        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV39, _ACCESSED,   true);
-        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV39, _DIRTY,      true);
-        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV39, _PPN_PGD,    FIELD_GET(tmpPhysAddr, PHYSICAL_ADDRESS_SV39, _PPN_PGD));
-        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV39, _PPN_PMD,    FIELD_GET(tmpPhysAddr, PHYSICAL_ADDRESS_SV39, _PPN_PMD));
-        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV39, _PPN_PT,     FIELD_GET(tmpPhysAddr, PHYSICAL_ADDRESS_SV39, _PPN_PT));
+        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV48, _VALID,      true);
+        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV48, _READ,       pageSettings.read);
+        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV48, _WRITE,      pageSettings.write);
+        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV48, _EXECUTE,    pageSettings.execute);
+        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV48, _USER,       pageSettings.user);
+        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV48, _GLOBAL,     pageSettings.global);
+        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV48, _ACCESSED,   true);
+        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV48, _DIRTY,      true);
+        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV48, _PPN_PGD,    FIELD_GET(tmpPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PGD));
+        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV48, _PPN_PMD,    FIELD_GET(tmpPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PMD));
+        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV48, _PPN_PLD,    FIELD_GET(tmpPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PLD));
+        FIELD_SET_V(pteVal, PAGE_TABLE_ENTRY_SV48, _PPN_PT,     FIELD_GET(tmpPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PT));
         *pte = pteVal;
     }
 
@@ -138,17 +142,17 @@ void *mapDmaDevice(volatile void *phys_addr, size_t bytes)
         .global = true
     };
 
-    pagesMapToAddrPagingOff((uint64_t)virtPtr, PAGE_RND_UP(bytes), (PHYSICAL_ADDRESS_SV39)phys_addr, dmaPageSettings, getKernelPageTable());
+    pagesMapToAddrPagingOff((uint64_t)virtPtr, PAGE_RND_UP(bytes), (PHYSICAL_ADDRESS_SV48)phys_addr, dmaPageSettings, getKernelPageTable());
     return virtPtr;
 }
 
 static uint64_t signExtendAddr(uint64_t addr)
 {
-    if ((addr & BIT_SET(FIELD_EXTENT(PHYSICAL_ADDRESS_SV39_PPN_PGD))) == 0)
+    if ((addr & BIT_SET(FIELD_EXTENT(PHYSICAL_ADDRESS_SV48_PPN_PGD))) == 0)
     {
         return addr;
     }
-    return addr | FIELD_SHIFTMASK(63:FIELD_EXTENT(PHYSICAL_ADDRESS_SV39_PPN_PGD));
+    return addr | FIELD_SHIFTMASK(63:FIELD_EXTENT(PHYSICAL_ADDRESS_SV48_PPN_PGD));
 }
 
 void dumpPageTable(MMU *mmu, PageTable *pageTable)
@@ -157,37 +161,53 @@ void dumpPageTable(MMU *mmu, PageTable *pageTable)
     {
         if (pageTable->ptes[i] == 0) continue;
         uint64_t pmdPhysAddr = 0;
-        FIELD_SET_V(pmdPhysAddr, PHYSICAL_ADDRESS_SV39, _PPN_PGD, FIELD_GET(pageTable->ptes[i], PAGE_TABLE_ENTRY_SV39, _PPN_PGD));
-        FIELD_SET_V(pmdPhysAddr, PHYSICAL_ADDRESS_SV39, _PPN_PMD, FIELD_GET(pageTable->ptes[i], PAGE_TABLE_ENTRY_SV39, _PPN_PMD));
-        FIELD_SET_V(pmdPhysAddr, PHYSICAL_ADDRESS_SV39, _PPN_PT, FIELD_GET(pageTable->ptes[i], PAGE_TABLE_ENTRY_SV39, _PPN_PT));
+        FIELD_SET_V(pmdPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PGD, FIELD_GET(pageTable->ptes[i], PAGE_TABLE_ENTRY_SV48, _PPN_PGD));
+        FIELD_SET_V(pmdPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PMD, FIELD_GET(pageTable->ptes[i], PAGE_TABLE_ENTRY_SV48, _PPN_PMD));
+        FIELD_SET_V(pmdPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PLD, FIELD_GET(pageTable->ptes[i], PAGE_TABLE_ENTRY_SV48, _PPN_PLD));
+        FIELD_SET_V(pmdPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PT, FIELD_GET(pageTable->ptes[i], PAGE_TABLE_ENTRY_SV48, _PPN_PT));
         PageTable *pmd = (PageTable *)(pmdPhysAddr + mmu->hhdmOffset);
         for(uint64_t j = 0; j < (1 << 9); j++)
         {
             if (pmd->ptes[j] == 0) continue;
-            uint64_t ptPhysAddr = 0;
-            FIELD_SET_V(ptPhysAddr, PHYSICAL_ADDRESS_SV39, _PPN_PGD, FIELD_GET(pmd->ptes[j], PAGE_TABLE_ENTRY_SV39, _PPN_PGD));
-            FIELD_SET_V(ptPhysAddr, PHYSICAL_ADDRESS_SV39, _PPN_PMD, FIELD_GET(pmd->ptes[j], PAGE_TABLE_ENTRY_SV39, _PPN_PMD));
-            FIELD_SET_V(ptPhysAddr, PHYSICAL_ADDRESS_SV39, _PPN_PT, FIELD_GET(pmd->ptes[j], PAGE_TABLE_ENTRY_SV39, _PPN_PT));
-            PageTable *pt = (PageTable *)(ptPhysAddr + mmu->hhdmOffset);
+            uint64_t pltPhysAddr = 0;
+            FIELD_SET_V(pltPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PGD, FIELD_GET(pmd->ptes[j], PAGE_TABLE_ENTRY_SV48, _PPN_PGD));
+            FIELD_SET_V(pltPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PMD, FIELD_GET(pmd->ptes[j], PAGE_TABLE_ENTRY_SV48, _PPN_PMD));
+            FIELD_SET_V(pltPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PLD, FIELD_GET(pmd->ptes[j], PAGE_TABLE_ENTRY_SV48, _PPN_PLD));
+            FIELD_SET_V(pltPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PT, FIELD_GET(pmd->ptes[j], PAGE_TABLE_ENTRY_SV48, _PPN_PT));
+            PageTable *plt = (PageTable *)(pltPhysAddr + mmu->hhdmOffset);
             for(uint64_t k = 0; k < (1 << 9); k++)
             {
-                if ((pt->ptes[k] & FIELD_SHIFTMASK(PAGE_TABLE_ENTRY_SV39_VALID)) == PAGE_TABLE_ENTRY_SV39_VALID_NO)
+                if (plt->ptes[k] == 0) continue;
+                uint64_t ptPhysAddr = 0;
+                FIELD_SET_V(ptPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PGD, FIELD_GET(plt->ptes[k], PAGE_TABLE_ENTRY_SV48, _PPN_PGD));
+                FIELD_SET_V(ptPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PMD, FIELD_GET(plt->ptes[k], PAGE_TABLE_ENTRY_SV48, _PPN_PMD));
+                FIELD_SET_V(ptPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PLD, FIELD_GET(plt->ptes[k], PAGE_TABLE_ENTRY_SV48, _PPN_PLD));
+                FIELD_SET_V(ptPhysAddr, PHYSICAL_ADDRESS_SV48, _PPN_PT, FIELD_GET(plt->ptes[k], PAGE_TABLE_ENTRY_SV48, _PPN_PT));
+            PageTable *pt = (PageTable *)(ptPhysAddr + mmu->hhdmOffset);
+
+                for(uint64_t l = 0; l < (1 << 9); l++)
                 {
-                    continue;
+                    if ((pt->ptes[k] & FIELD_SHIFTMASK(PAGE_TABLE_ENTRY_SV48_VALID)) == PAGE_TABLE_ENTRY_SV48_VALID_NO)
+                    {
+                        continue;
+                    }
+
+                    uint64_t virtAddr = 0;
+                    FIELD_SET_V(virtAddr, VIRTUAL_ADDRESS_SV48, _VPN_PGD, i);
+                    FIELD_SET_V(virtAddr, VIRTUAL_ADDRESS_SV48, _VPN_PMD, j);
+                    FIELD_SET_V(virtAddr, VIRTUAL_ADDRESS_SV48, _VPN_PLD, k);
+                    FIELD_SET_V(virtAddr, VIRTUAL_ADDRESS_SV48, _VPN_PT, l);
+                    virtAddr = signExtendAddr(virtAddr);
+
+                    PHYSICAL_ADDRESS_SV48 physAddr = 0;
+                    FIELD_SET_V(physAddr, PHYSICAL_ADDRESS_SV48, _PPN_PGD, FIELD_GET(pt->ptes[l], PAGE_TABLE_ENTRY_SV48, _PPN_PGD));
+                    FIELD_SET_V(physAddr, PHYSICAL_ADDRESS_SV48, _PPN_PMD, FIELD_GET(pt->ptes[l], PAGE_TABLE_ENTRY_SV48, _PPN_PMD));
+                    FIELD_SET_V(physAddr, PHYSICAL_ADDRESS_SV48, _PPN_PLD, FIELD_GET(pt->ptes[l], PAGE_TABLE_ENTRY_SV48, _PPN_PLD));
+                    FIELD_SET_V(physAddr, PHYSICAL_ADDRESS_SV48, _PPN_PT, FIELD_GET(pt->ptes[l], PAGE_TABLE_ENTRY_SV48, _PPN_PT));
+                    printf("Mapping VirtAddr -> PhysAddr: %llx -> %llx\n", virtAddr, physAddr);
+
                 }
-                uint64_t virtAddr = 0;
-                FIELD_SET_V(virtAddr, VIRTUAL_ADDRESS_SV39, _VPN_PGD, i);
-                FIELD_SET_V(virtAddr, VIRTUAL_ADDRESS_SV39, _VPN_PMD, j);
-                FIELD_SET_V(virtAddr, VIRTUAL_ADDRESS_SV39, _VPN_PT, k);
-                virtAddr = signExtendAddr(virtAddr);
-
-                PHYSICAL_ADDRESS_SV39 physAddr = 0;
-                FIELD_SET_V(physAddr, PHYSICAL_ADDRESS_SV39, _PPN_PGD, FIELD_GET(pt->ptes[k], PAGE_TABLE_ENTRY_SV39, _PPN_PGD));
-                FIELD_SET_V(physAddr, PHYSICAL_ADDRESS_SV39, _PPN_PMD, FIELD_GET(pt->ptes[k], PAGE_TABLE_ENTRY_SV39, _PPN_PMD));
-                FIELD_SET_V(physAddr, PHYSICAL_ADDRESS_SV39, _PPN_PT, FIELD_GET(pt->ptes[k], PAGE_TABLE_ENTRY_SV39, _PPN_PT));
-                printf("Mapping VirtAddr -> PhysAddr: %llx -> %llx\n", virtAddr, physAddr);
             }
-
         }
     }
 }
@@ -234,9 +254,9 @@ static volatile struct limine_paging_mode_request paging_mode_request = {
     .id = LIMINE_PAGING_MODE_REQUEST,
     .revision = 0,
     .response = NULL,
-    .mode = LIMINE_PAGING_MODE_RISCV_SV39,
-    .max_mode = LIMINE_PAGING_MODE_RISCV_SV39,
-    .min_mode = LIMINE_PAGING_MODE_RISCV_SV39,
+    .mode = LIMINE_PAGING_MODE_RISCV_SV48,
+    .max_mode = LIMINE_PAGING_MODE_RISCV_SV48,
+    .min_mode = LIMINE_PAGING_MODE_RISCV_SV48,
 };
 
 void createDirectMappedPageTable(uintptr_t hhdmAddress, PageTable *kernelPageTable)
@@ -350,7 +370,7 @@ void initializeMMU()
     // Switch to our page table
     uint64_t satpVal = 0;
     GET_CSR_REG(SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, satpVal);
-    uint64_t kPageTablePhysOffset = FIELD_GET(satpVal, SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, _PPN) << FIELD_SIZE(PHYSICAL_ADDRESS_SV39_OFFSET);
+    uint64_t kPageTablePhysOffset = FIELD_GET(satpVal, SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, _PPN) << FIELD_SIZE(PHYSICAL_ADDRESS_SV48_OFFSET);
     s_MMU.kPageTableVirt = (PageTable *)(kPageTablePhysOffset + hhdmOffset);
 }
 
@@ -375,7 +395,7 @@ TCStatus swapPageTable(PageTable *newPageTable)
 {
     uintptr_t physAddr = ((uintptr_t)newPageTable) - s_MMU.hhdmOffset;
     uint64_t satpVal = 0;
-    FIELD_SET_C(satpVal, SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, _MODE, _SV39);
+    FIELD_SET_C(satpVal, SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, _MODE, _SV48);
     FIELD_SET_V(satpVal, SUPERVISOR_ADDRESS_TRANSLATION_PROTECTION, _PPN, physAddr >> 12);
 
     asm volatile("sfence.vma");

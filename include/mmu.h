@@ -31,7 +31,7 @@ typedef struct PageAttributes
 
 typedef struct PageTable
 {
-    PAGE_TABLE_ENTRY_SV39   ptes[1 << 9];
+    PAGE_TABLE_ENTRY_SV48   ptes[1 << 9];
 } PageTable;
 
 typedef struct  {
@@ -55,8 +55,8 @@ typedef struct
 void initializeMMU();
 MMU *getMMU();
 
-TCStatus pagesMapToAnyPagingOff(VIRTUAL_ADDRESS_SV39 virt_addr, size_t numBytes, PageSettings pageAttributes, PageTable *page_table);
-TCStatus pagesMapToAddrPagingOff(VIRTUAL_ADDRESS_SV39 virt_addr, size_t numBytes, PHYSICAL_ADDRESS_SV39 phys_addr, PageSettings pageAttributes, PageTable *page_table);
+TCStatus pagesMapToAnyPagingOff(VIRTUAL_ADDRESS_SV48 virt_addr, size_t numBytes, PageSettings pageAttributes, PageTable *page_table);
+TCStatus pagesMapToAddrPagingOff(VIRTUAL_ADDRESS_SV48 virt_addr, size_t numBytes, PHYSICAL_ADDRESS_SV48 phys_addr, PageSettings pageAttributes, PageTable *page_table);
 PageTable *getKernelPageTable();
 TCStatus mapKernelIntoPageTable(PageTable *pageTable);
 TCStatus swapPageTable(PageTable *newPageTable);

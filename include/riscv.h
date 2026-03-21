@@ -399,5 +399,57 @@
 #define PAGE_TABLE_PTR_SV39_VALID_YES                               1
 #define PAGE_TABLE_PTR_SV39_PTR                                     63:1
 
+#define VIRTUAL_ADDRESS_SV48                                        uint64_t
+#define VIRTUAL_ADDRESS_SV48_OFFSET                                 11:0
+#define VIRTUAL_ADDRESS_SV48_VPN_PT                                 20:12
+#define VIRTUAL_ADDRESS_SV48_VPN_PLD                                29:21
+#define VIRTUAL_ADDRESS_SV48_VPN_PMD                                38:30
+#define VIRTUAL_ADDRESS_SV48_VPN_PGD                                47:39
+
+#define PHYSICAL_ADDRESS_SV48                                       uint64_t
+#define PHYSICAL_ADDRESS_SV48_OFFSET                                11:0
+#define PHYSICAL_ADDRESS_SV48_PPN_PT                                20:12
+#define PHYSICAL_ADDRESS_SV48_PPN_PLD                               29:21
+#define PHYSICAL_ADDRESS_SV48_PPN_PMD                               38:30
+#define PHYSICAL_ADDRESS_SV48_PPN_PGD                               47:39
+
+#define PAGE_TABLE_ENTRY_SV48                                       uint64_t
+#define PAGE_TABLE_ENTRY_SV48_VALID                                 0:0
+#define PAGE_TABLE_ENTRY_SV48_VALID_YES                             1
+#define PAGE_TABLE_ENTRY_SV48_VALID_NO                              0
+#define PAGE_TABLE_ENTRY_SV48_READ                                  1:1
+#define PAGE_TABLE_ENTRY_SV48_READ_YES                              1
+#define PAGE_TABLE_ENTRY_SV48_READ_NO                               0
+#define PAGE_TABLE_ENTRY_SV48_WRITE                                 2:2
+#define PAGE_TABLE_ENTRY_SV48_WRITE_YES                             1
+#define PAGE_TABLE_ENTRY_SV48_WRITE_NO                              0
+#define PAGE_TABLE_ENTRY_SV48_EXECUTE                               3:3
+#define PAGE_TABLE_ENTRY_SV48_EXECUTE_YES                           1
+#define PAGE_TABLE_ENTRY_SV48_EXECUTE_NO                            0
+#define PAGE_TABLE_ENTRY_SV48_USER                                  4:4
+#define PAGE_TABLE_ENTRY_SV48_USER_YES                              1
+#define PAGE_TABLE_ENTRY_SV48_USER_NO                               0
+#define PAGE_TABLE_ENTRY_SV48_GLOBAL                                5:5
+#define PAGE_TABLE_ENTRY_SV48_GLOBAL_YES                            1
+#define PAGE_TABLE_ENTRY_SV48_GLOBAL_NO                             0
+#define PAGE_TABLE_ENTRY_SV48_ACCESSED                              6:6
+#define PAGE_TABLE_ENTRY_SV48_ACCESSED_YES                          1
+#define PAGE_TABLE_ENTRY_SV48_ACCESSED_NO                           0
+#define PAGE_TABLE_ENTRY_SV48_DIRTY                                 7:7
+#define PAGE_TABLE_ENTRY_SV48_DIRTY_YES                             1
+#define PAGE_TABLE_ENTRY_SV48_DIRTY_NO                              0
+#define PAGE_TABLE_ENTRY_SV48_RSW                                   9:8
+#define PAGE_TABLE_ENTRY_SV48_PPN_PT                                18:10
+#define PAGE_TABLE_ENTRY_SV48_PPN_PLD                               27:19
+#define PAGE_TABLE_ENTRY_SV48_PPN_PMD                               36:28
+#define PAGE_TABLE_ENTRY_SV48_PPN_PGD                               53:47
+
+#define PAGE_TABLE_PTR_SV48                                         uint64_t
+#define PAGE_TABLE_PTR_SV48_VALID                                   0:0
+#define PAGE_TABLE_PTR_SV48_VALID_NO                                0
+#define PAGE_TABLE_PTR_SV48_VALID_YES                               1
+#define PAGE_TABLE_PTR_SV48_PTR                                     63:1
+
+
 #define TIME                                                        time
 #define SUPERVISOR_TIME_COMPARE                                     stimecmp
