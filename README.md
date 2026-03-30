@@ -6,7 +6,7 @@ A minimalist 64-bit RISC-V operating system built from scratch, capable of runni
 
 > **Video:**
 
-[![Doom](https://markdown-videos-api.jorgenkh.no/url?url=https%3A%2F%2Fyoutu.be%2FaLDibXmaqKM)](https://youtu.be/aLDibXmaqKM)
+[![Doom](https://markdown-videos-api.jorgenkh.no/url?url=https%3A%2F%2Fyoutu.be%2FaLDibXmaqKM)](https://www.youtube.com/watch?v=lUnB_UZnplc)
 
 — Doom running natively in user space on TauCeti OS.
 
