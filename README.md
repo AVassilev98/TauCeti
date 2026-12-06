@@ -131,7 +131,8 @@ Install dependencies via your package manager:
 ```bash
 # Debian/Ubuntu
 sudo apt install cmake ninja-build python3 python3-venv \
-    xorriso genext2fs util-linux
+    xorriso genext2fs util-linux libpixman-1-dev libgtk-3-dev \
+    libglib2.0-dev pkg-config curl
 ```
 
 You also need a RISC-V cross-compiler. The build will fetch and build QEMU automatically as an external project. If you prefer to install QEMU from your package manager, ensure it includes `qemu-system-riscv64`.

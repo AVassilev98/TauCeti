@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.2)
+cmake_minimum_required(VERSION 3.10)
 
 include(ExternalProject)
 set (EXTERNAL_PROJECT_INSTALL_DIR ${CMAKE_BINARY_DIR}/external/ CACHE INTERNAL "")
